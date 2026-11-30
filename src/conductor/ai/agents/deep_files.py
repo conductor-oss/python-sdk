@@ -32,6 +32,9 @@ from urllib.parse import quote, unquote
 from conductor.ai.agents.tool import ToolContext
 
 STORAGE_ENV = "CONDUCTOR_DEEP_AGENT_STORAGE"
+
+# Files per list request. The server allows at most 5000.
+LIST_PAGE_SIZE = 1000
 """Selects the backend: ``conductor`` (default) or ``local``."""
 
 SUBAGENTS_ENV = "CONDUCTOR_DEEP_AGENT_SUBAGENTS"
@@ -196,20 +199,30 @@ class ConductorBackend(_Backend):
         return context.execution_id
 
     def versions(self, context: Optional[ToolContext]) -> List[Dict[str, Any]]:
-        """Every uploaded version visible to the caller, oldest first."""
+        """Every uploaded version visible to the caller, oldest first.
+
+        The server pages the list, so this reads every page: the newest version of a
+        file can be on the last one.
+        """
         client = self._files()
-        items = client._api_client.call_api(  # listing is not in FileClient yet
-            "/files",
-            "GET",
-            {},
-            [("workflowId", self._execution(context))],
-            {"Accept": "application/json"},
-            response_type="object",
-            auth_settings=["api_key"],
-            _return_http_data_only=True,
-            _preload_content=True,
-        )
-        return list((items or {}).get("results") or [])
+        execution = self._execution(context)
+        items: List[Dict[str, Any]] = []
+        while True:
+            page = client._api_client.call_api(  # listing is not in FileClient yet
+                "/files",
+                "GET",
+                {},
+                [("workflowId", execution), ("start", len(items)), ("size", LIST_PAGE_SIZE)],
+                {"Accept": "application/json"},
+                response_type="object",
+                auth_settings=["api_key"],
+                _return_http_data_only=True,
+                _preload_content=True,
+            ) or {}
+            results = page.get("results") or []
+            items.extend(results)
+            if not results or len(items) >= (page.get("totalHits") or 0):
+                return items
 
     def list(self, context):
         out: Dict[str, FileEntry] = {}

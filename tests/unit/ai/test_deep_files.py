@@ -102,12 +102,16 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/api/files":
-            caller = parse_qs(url.query)["workflowId"][0]
+            query = parse_qs(url.query)
+            caller = query["workflowId"][0]
+            start = int(query.get("start", ["0"])[0])
+            size = int(query.get("size", ["100"])[0])  # the server's default page
             visible = family(caller)
             items = [r for r in STATE.records.values()
                      if r["uploadStatus"] == "UPLOADED" and r["workflowId"] in visible]
             results = sorted(items, key=lambda r: r["createdAt"])
-            return self._json(200, {"totalHits": len(results), "results": results})
+            return self._json(200, {"totalHits": len(results),
+                                    "results": results[start:start + size]})
         m = re.fullmatch(r"/api/files/content/([^/]+)/([^/]+)", url.path)
         if m:
             data = STATE.content[m.group(2)]
@@ -169,6 +173,15 @@ def test_newest_version_wins_and_versions_are_kept(files):
 
     assert read_file.__wrapped__(path="r.md", context=ctx())["content"] == "v2"
     assert len(files.records) == 2
+
+
+def test_newest_version_is_found_on_a_later_page(files, monkeypatch):
+    monkeypatch.setattr(deep_files, "LIST_PAGE_SIZE", 2)
+    for i in range(3):
+        write_file.__wrapped__(path="r.md", content=f"v{i}", context=ctx(task_id=f"t{i}"))
+
+    assert read_file.__wrapped__(path="r.md", context=ctx())["content"] == "v2"
+    assert len(deep_files.ConductorBackend().versions(ctx())) == 3
 
 
 def test_retried_write_does_not_create_another_version(files):
