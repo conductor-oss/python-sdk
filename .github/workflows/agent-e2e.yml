@@ -39,6 +39,11 @@ jobs:
       # OpenAI project only allows the gpt-5.6 / gpt-6 families; gpt-6-luna is
       # OpenAI's replacement for gpt-4o-mini, which shuts down on 2027-01-14.
       CONDUCTOR_AGENT_LLM_MODEL: ${{ vars.E2E_TEST_OPENAI_MODEL || 'openai/gpt-6-luna' }}
+      # Anthropic model for e2e suites. Tracks org-level E2E_TEST_ANTHROPIC_MODEL
+      # (provider-prefixed); fork PRs fall back to the pinned default.
+      CONDUCTOR_AGENT_ANTHROPIC_MODEL: ${{ vars.E2E_TEST_ANTHROPIC_MODEL || 'anthropic/claude-sonnet-4-6' }}
+      # Anthropic LLM-as-judge model (plain name, no provider prefix) for suite 1.
+      CONDUCTOR_AGENT_JUDGE_MODEL: ${{ vars.E2E_TEST_ANTHROPIC_JUDGE_MODEL || 'claude-sonnet-4-6' }}
       SKIP_IMAGE_GEN: 'true'  # no image models in the Orkes-Developers OpenAI project; dall-e-3 is retired, so re-enabling also needs gpt-image-1
       SKIP_TTS: 'true'  # tts-1 is not enabled in the Orkes-Developers OpenAI project (HTTP 403)
     steps:
@@ -76,9 +81,11 @@ jobs:
           probe "OpenAI $openai_model" https://api.openai.com/v1/responses \
             -H "authorization: Bearer $OPENAI_API_KEY" \
             -d "{\"model\":\"$openai_model\",\"input\":\"ping\",\"max_output_tokens\":16,\"reasoning\":{\"effort\":\"none\"}}"
-          # Every Anthropic model the e2e suites call. Keep this in step with the
-          # suites: grep e2e/ for "anthropic/claude-".
-          for model in claude-sonnet-4-6; do
+          # Every Anthropic model the e2e suites call, derived from the same env
+          # vars the suites read so the probe can never drift from them.
+          anthropic_model=${CONDUCTOR_AGENT_ANTHROPIC_MODEL#anthropic/}
+          judge_model=${CONDUCTOR_AGENT_JUDGE_MODEL#anthropic/}
+          for model in $(printf '%s\n' "$anthropic_model" "$judge_model" | sort -u); do
             probe "Anthropic $model" https://api.anthropic.com/v1/messages \
               -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' \
               -d "{\"model\":\"$model\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}"
