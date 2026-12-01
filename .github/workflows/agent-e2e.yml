@@ -51,15 +51,17 @@ jobs:
         timeout-minutes: 1
         run: |
           fail=0
-          probe() {  # label, url, curl args...
+          probe() {  # label, url, curl args... Sets ok=1 on HTTP 200, else ok=0 and fail=1.
             local label=$1 url=$2; shift 2
             local code
             code=$(curl -sS -m 15 -o "$RUNNER_TEMP/probe.json" -w '%{http_code}' "$url" "$@" \
               -H 'content-type: application/json') || true
             echo "$label: HTTP $code"
+            ok=1
             if [ "$code" != 200 ]; then
               echo "::error::$label check failed (HTTP $code; 000 = no response in 15s)"
               cat "$RUNNER_TEMP/probe.json" 2>/dev/null || true; echo
+              ok=0
               fail=1
             fi
           }
@@ -68,11 +70,24 @@ jobs:
           probe "OpenAI $openai_model" https://api.openai.com/v1/responses \
             -H "authorization: Bearer $OPENAI_API_KEY" \
             -d "{\"model\":\"$openai_model\",\"input\":\"ping\",\"max_output_tokens\":16,\"reasoning\":{\"effort\":\"none\"}}"
-          for model in claude-sonnet-5-5; do
+          # Every Anthropic model the e2e suites call. Keep this in step with the
+          # suites: grep e2e/ for "anthropic/claude-".
+          anthropic_fail=0
+          for model in claude-sonnet-4-6; do
             probe "Anthropic $model" https://api.anthropic.com/v1/messages \
               -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' \
               -d "{\"model\":\"$model\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}"
+            if [ "$ok" = 0 ]; then anthropic_fail=1; fi
           done
+          # A retired model 404s. List what this key can use, so the log names
+          # the candidate replacements.
+          if [ "$anthropic_fail" = 1 ]; then
+            echo "Claude models available to ANTHROPIC_API_KEY (GET /v1/models):"
+            curl -sS -m 15 -o "$RUNNER_TEMP/models.json" 'https://api.anthropic.com/v1/models?limit=1000' \
+              -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' || true
+            jq -r '.data[].id' "$RUNNER_TEMP/models.json" 2>/dev/null \
+              || { cat "$RUNNER_TEMP/models.json" 2>/dev/null; echo; } || true
+          fi
           exit $fail
 
       - name: Checkout code
@@ -84,11 +99,13 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
+      # Java runs only the Conductor server JAR here. From 3.34.0-rc3 the server
+      # is built for Java 25 (class file version 69) and fails at startup on 21.
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Cache server JAR
         id: jar_cache
