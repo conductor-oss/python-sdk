@@ -1,9 +1,11 @@
 """Tests for the deep agent's Conductor file backend.
 
 Uses a real in-process HTTP server (no mocks, per repo test policy) that emulates
-the file API, including ``GET /api/files?workflowId=`` (a ``SearchResult``) and the workflow-family
-access rule: a workflow sees files owned by itself, its ancestors and its
-descendants.
+the file API and the workflow API. ``GET /api/files?workflowId=`` returns a
+``SearchResult`` of only the files that workflow owns. ``GET /api/workflow/{id}``
+returns the parent id and the sub-workflow tasks, so the client can find the
+workflow family. Downloads follow the server's family rule: a workflow may read
+files owned by itself, its ancestors and its descendants.
 """
 
 import json
@@ -45,6 +47,7 @@ class _State:
         self.content = {}
         self.clock = 0
         self.base = ""
+        self.workflow_gets = 0
 
 
 STATE = _State()
@@ -106,12 +109,20 @@ class _Handler(BaseHTTPRequestHandler):
             caller = query["workflowId"][0]
             start = int(query.get("start", ["0"])[0])
             size = int(query.get("size", ["100"])[0])  # the server's default page
-            visible = family(caller)
             items = [r for r in STATE.records.values()
-                     if r["uploadStatus"] == "UPLOADED" and r["workflowId"] in visible]
+                     if r["uploadStatus"] == "UPLOADED" and r["workflowId"] == caller]
             results = sorted(items, key=lambda r: r["createdAt"])
             return self._json(200, {"totalHits": len(results),
                                     "results": results[start:start + size]})
+        m = re.fullmatch(r"/api/workflow/([^/]+)", url.path)
+        if m:
+            STATE.workflow_gets += 1
+            wf = m.group(1)
+            tasks = [{"taskType": "SUB_WORKFLOW", "subWorkflowId": c}
+                     for c, parent in PARENTS.items() if parent == wf]
+            return self._json(200, {"workflowId": wf,
+                                    "parentWorkflowId": PARENTS.get(wf),
+                                    "tasks": tasks})
         m = re.fullmatch(r"/api/files/content/([^/]+)/([^/]+)", url.path)
         if m:
             data = STATE.content[m.group(2)]
