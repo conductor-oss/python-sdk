@@ -68,7 +68,7 @@ jobs:
           probe "OpenAI $openai_model" https://api.openai.com/v1/responses \
             -H "authorization: Bearer $OPENAI_API_KEY" \
             -d "{\"model\":\"$openai_model\",\"input\":\"ping\",\"max_output_tokens\":16,\"reasoning\":{\"effort\":\"none\"}}"
-          for model in claude-sonnet-4-6 claude-sonnet-4-5; do
+          for model in claude-sonnet-4-6; do
             probe "Anthropic $model" https://api.anthropic.com/v1/messages \
               -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' \
               -d "{\"model\":\"$model\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}"

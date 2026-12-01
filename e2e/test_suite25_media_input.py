@@ -86,7 +86,7 @@ POSITIVE_CASES = [
     pytest.param("OPENAI_API_KEY", OPENAI_MODEL, id="openai"),
     pytest.param(
         "ANTHROPIC_API_KEY",
-        "anthropic/claude-sonnet-4-5",
+        "anthropic/claude-sonnet-4-6",
         id="anthropic",
         marks=_ANTHROPIC_MEDIA_SKIP,
     ),
@@ -96,7 +96,7 @@ POSITIVE_CASES = [
 # (no media is sent at all), so neither is expected to fail.
 COUNTERFACTUAL_CASES = [
     pytest.param("OPENAI_API_KEY", OPENAI_MODEL, id="openai"),
-    pytest.param("ANTHROPIC_API_KEY", "anthropic/claude-sonnet-4-5", id="anthropic"),
+    pytest.param("ANTHROPIC_API_KEY", "anthropic/claude-sonnet-4-6", id="anthropic"),
 ]
 
 
