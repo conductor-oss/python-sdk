@@ -27,17 +27,24 @@ from conductor.ai.agents.deep import (
 )
 from conductor.ai.agents.tool import ToolContext
 
-# root has two sub-agent executions; they are siblings.
-PARENTS = {"sub-a": "root", "sub-b": "root"}
+# root has two sub-agent executions; they are siblings. sub-a has a sub-agent of its own.
+PARENTS = {"sub-a": "root", "sub-b": "root", "sub-a-1": "sub-a"}
 
 
 def family(wf):
+    """The server's rule: the workflow, every ancestor and every descendant, not siblings."""
     out = {wf}
     p = wf
     while p in PARENTS:
         p = PARENTS[p]
         out.add(p)
-    out.update(c for c, parent in PARENTS.items() if parent == wf)
+    children = [wf]
+    while children:
+        current = children.pop()
+        for c, parent in PARENTS.items():
+            if parent == current and c not in out:
+                out.add(c)
+                children.append(c)
     return out
 
 
@@ -239,6 +246,19 @@ def test_sibling_subagents_do_not_see_each_others_files(files):
     path = write_file.__wrapped__(path="result.md", content="r", context=a)["path"]
 
     assert read_file.__wrapped__(path=path, context=b)["error"] == "no such file"
+
+
+def test_files_are_shared_along_the_whole_chain(files):
+    grandchild = ctx(execution_id="sub-a-1", agent_name="analyst", task_id="g1")
+    path = write_file.__wrapped__(path="deep.md", content="g", context=grandchild)["path"]
+    write_file.__wrapped__(path="/brief.md", content="b", context=ctx())
+
+    # Two levels apart, both ways.
+    assert read_file.__wrapped__(path=path, context=ctx())["content"] == "g"
+    assert read_file.__wrapped__(path="/brief.md", context=grandchild)["content"] == "b"
+    # sub-b is the grandchild's parent's sibling, so not in its chain.
+    uncle = ctx(execution_id="sub-b", agent_name="analyst", task_id="s2")
+    assert read_file.__wrapped__(path=path, context=uncle)["error"] == "no such file"
 
 
 def test_overwriting_another_agents_version_is_reported(files):
