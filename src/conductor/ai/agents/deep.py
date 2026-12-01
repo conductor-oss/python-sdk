@@ -209,8 +209,7 @@ write_todos._tool_def.input_schema = {  # type: ignore[attr-defined]
 # ── Workspace ───────────────────────────────────────────────────────────
 
 # Used by the local backend, which keys a run's directory by its root execution
-# id. The conductor backend needs none of this: the server scopes file access to
-# the workflow family.
+# id. The conductor backend finds the workflow family itself; see deep_files.
 
 _root_cache: Dict[str, str] = {}
 _root_lock = threading.Lock()

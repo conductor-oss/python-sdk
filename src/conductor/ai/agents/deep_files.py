@@ -5,10 +5,11 @@ Every agent in a run sees one file tree. Two backends implement it:
 - ``conductor`` (default): Conductor's file API. Each write uploads a new
   immutable file owned by the writing agent's execution, with the logical path
   in the file name. A path resolves to its newest version, so the last writer
-  wins. The server lets a workflow read files owned by its ancestors and
-  descendants, so a parent sees its sub-agents' files and a sub-agent sees its
-  parent's. Sibling sub-agents do not see each other's files. Needs
-  ``conductor.file-storage.enabled=true`` and the ``GET /api/files`` listing.
+  wins. The server lists only the files one workflow owns, so the backend lists
+  the caller, its ancestors and its descendants, and merges them. A parent sees
+  its sub-agents' files and a sub-agent sees its parent's. Sibling sub-agents do
+  not see each other's files. Needs ``conductor.file-storage.enabled=true`` and
+  the ``GET /api/files`` listing.
 - ``local``: a directory per run on the worker's disk. For development only:
   workers on different machines do not share it.
 
@@ -178,11 +179,17 @@ class LocalBackend(_Backend):
 
 
 class ConductorBackend(_Backend):
-    """Conductor's file API. Every write is a new version; the newest one wins."""
+    """Conductor's file API. Every write is a new version; the newest one wins.
+
+    The server lists only the files one workflow owns, so the backend finds the
+    caller's family (its ancestors and descendants) and lists each member.
+    """
 
     def __init__(self):
         self._client = None
+        self._workflow_client = None
         self._lock = threading.Lock()
+        self._ancestors: Dict[str, List[str]] = {}
 
     def _files(self):
         with self._lock:
@@ -193,60 +200,94 @@ class ConductorBackend(_Backend):
                 self._client = FileClient(Configuration())
             return self._client
 
+    def _workflows(self):
+        with self._lock:
+            if self._workflow_client is None:
+                from conductor.client.configuration.configuration import Configuration
+                from conductor.client.orkes_clients import OrkesClients
+
+                self._workflow_client = OrkesClients(
+                    configuration=Configuration()
+                ).get_workflow_client()
+            return self._workflow_client
+
     def _execution(self, context: Optional[ToolContext]) -> str:
         if context is None or not context.execution_id:
             raise ValueError("the conductor file backend needs a running execution")
         return context.execution_id
 
-    def versions(self, context: Optional[ToolContext]) -> List[Dict[str, Any]]:
-        """Every uploaded version visible to the caller, oldest first.
+    def family(self, execution: str) -> List[str]:
+        """*execution*, its ancestors and its descendants.
 
-        The server pages the list, so this reads every page: the newest version of a
-        file can be on the last one.
+        A parent sees its sub-agents' files and a sub-agent sees its parent's.
+        Siblings are not in each other's family. Ancestors do not change, so they
+        are cached. Descendants are read again on each call, because a running
+        agent starts new sub-agents.
         """
-        client = self._files()
-        execution = self._execution(context)
-        items: List[Dict[str, Any]] = []
-        while True:
-            page = client._api_client.call_api(  # listing is not in FileClient yet
-                "/files",
-                "GET",
-                {},
-                [("workflowId", execution), ("start", len(items)), ("size", LIST_PAGE_SIZE)],
-                {"Accept": "application/json"},
-                response_type="object",
-                auth_settings=["api_key"],
-                _return_http_data_only=True,
-                _preload_content=True,
-            ) or {}
-            results = page.get("results") or []
-            items.extend(results)
-            if not results or len(items) >= (page.get("totalHits") or 0):
-                return items
+        workflows = self._workflows()
+        out: List[str] = []
+        seen = set()
+        queue = [execution]
+        while queue:
+            current = queue.pop(0)
+            if current in seen:
+                continue
+            seen.add(current)
+            out.append(current)
+            wf = workflows.get_workflow(current, include_tasks=True)
+            if current == execution and current not in self._ancestors:
+                self._ancestors[current] = self._parents(wf)
+            for task in getattr(wf, "tasks", None) or []:
+                child = getattr(task, "sub_workflow_id", None)
+                if child:
+                    queue.append(child)
+        out.extend(a for a in self._ancestors.get(execution, []) if a not in seen)
+        return out
+
+    def _parents(self, wf: Any) -> List[str]:
+        parents: List[str] = []
+        parent = getattr(wf, "parent_workflow_id", None)
+        while parent and parent not in parents:
+            parents.append(parent)
+            parent = getattr(
+                self._workflows().get_workflow(parent, include_tasks=False),
+                "parent_workflow_id",
+                None,
+            )
+        return parents
+
+    def owned(self, execution: str) -> List[Any]:
+        """Every uploaded version that *execution* owns, oldest first."""
+        return list(self._files().iter_files(execution, page_size=LIST_PAGE_SIZE))
+
+    def versions(self, context: Optional[ToolContext]) -> List[Any]:
+        """Every uploaded version visible to the caller, oldest first."""
+        items: List[Any] = []
+        for execution in self.family(self._execution(context)):
+            items.extend(self.owned(execution))
+        items.sort(key=lambda f: f.created_at or 0)
+        return items
 
     def list(self, context):
         out: Dict[str, FileEntry] = {}
         for item in self.versions(context):
-            path = unquote(item.get("fileName") or "")
+            path = unquote(item.file_name or "")
             if not path:
                 continue
             out[path] = _entry(path, item)  # oldest first, so the newest version wins
         return out
 
     def read(self, context, entry):
-        return self._files().download_bytes(self._execution(context), entry.handle)
+        # The owner can always download its own file.
+        owner = entry.owner or self._execution(context)
+        return self._files().download_bytes(owner, entry.handle)
 
     def written_by_task(self, context, path):
         task_id = context.task_id if context else ""
         if not task_id:
             return None
-        execution = self._execution(context)
-        for item in self.versions(context):
-            if (
-                unquote(item.get("fileName") or "") == path
-                and item.get("taskId") == task_id
-                and item.get("workflowId") == execution
-            ):
+        for item in self.owned(self._execution(context)):
+            if unquote(item.file_name or "") == path and item.task_id == task_id:
                 return _entry(path, item)
         return None
 
@@ -257,10 +298,10 @@ class ConductorBackend(_Backend):
         task_id = context.task_id if context else ""
         previous = None
         for item in self.versions(context):
-            if unquote(item.get("fileName") or "") != path:
+            if unquote(item.file_name or "") != path:
                 continue
             # A retried delivery of the same tool call: return what it already wrote.
-            if task_id and item.get("taskId") == task_id and item.get("workflowId") == execution:
+            if task_id and item.task_id == task_id and item.workflow_id == execution:
                 return _entry(path, item), None
             previous = item
         handle = self._files().upload_bytes(
@@ -276,19 +317,19 @@ class ConductorBackend(_Backend):
             path=path, size=len(data), owner=execution, task_id=task_id, handle=handle
         )
         replaced = None
-        if previous is not None and previous.get("workflowId") != execution:
-            replaced = previous.get("workflowId")
+        if previous is not None and previous.workflow_id != execution:
+            replaced = previous.workflow_id
         return entry, replaced
 
 
-def _entry(path: str, item: Dict[str, Any]) -> FileEntry:
+def _entry(path: str, item: Any) -> FileEntry:
     return FileEntry(
         path=path,
-        size=int(item.get("fileSize") or 0),
-        owner=item.get("workflowId") or "",
-        task_id=item.get("taskId") or "",
-        created_at=int(item.get("createdAt") or 0),
-        handle=item.get("fileHandleId"),
+        size=int(item.file_size or 0),
+        owner=item.workflow_id or "",
+        task_id=item.task_id or "",
+        created_at=int(item.created_at or 0),
+        handle=item.file_handle_id,
     )
 
 
