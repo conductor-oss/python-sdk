@@ -140,6 +140,18 @@ def _passthrough_task_def(name: str, *, runtime_metadata: Optional[List[str]] = 
     return td
 
 
+def _iter_child_agents(agent: Any) -> list:
+    """Return direct child agents from ``agents``, ``planner``, and ``fallback``."""
+    children: list = list(getattr(agent, "agents", None) or [])
+    seen = {id(c) for c in children}
+    for slot in ("planner", "fallback"):
+        child = getattr(agent, slot, None)
+        if isinstance(child, Agent) and id(child) not in seen:
+            children.append(child)
+            seen.add(id(child))
+    return children
+
+
 def _has_stateful_tools(agent: Any) -> bool:
     """Return True if the agent is stateful or any @tool has stateful=True."""
     from conductor.ai.agents.tool import ToolDef, get_tool_defs
@@ -154,7 +166,7 @@ def _has_stateful_tools(agent: Any) -> bool:
     for td in get_tool_defs(resolvable):
         if getattr(td, "stateful", False):
             return True
-    for sub in getattr(agent, "agents", []):
+    for sub in _iter_child_agents(agent):
         if _has_stateful_tools(sub):
             return True
     return False
@@ -807,7 +819,7 @@ class AgentRuntime:
                     td.config["workerNames"] = [sw.name for sw in create_skill_workers(nested)]
                     td.config.pop("agent", None)
 
-        for sub in getattr(agent, "agents", []):
+        for sub in _iter_child_agents(agent):
             skills_to_register.extend(self._pre_deploy_nested_skills(sub))
 
         return skills_to_register
@@ -1245,8 +1257,8 @@ class AgentRuntime:
             except TypeError:
                 continue
 
-        # Recurse into sub-agents for their tool names
-        for sub in agent.agents:
+        # Recurse into sub-agents (including PLAN_EXECUTE planner/fallback slots)
+        for sub in _iter_child_agents(agent):
             if getattr(sub, "is_claude_code", False):
                 tool_names.add(sub.name)
             elif not getattr(sub, "external", False):
@@ -1507,8 +1519,8 @@ class AgentRuntime:
             if _server_needs(task_name):
                 self._register_manual_selection_worker(agent, domain=domain)
 
-        # Recurse into sub-agents
-        for sub in agent.agents:
+        # Recurse into sub-agents (including PLAN_EXECUTE planner/fallback slots)
+        for sub in _iter_child_agents(agent):
             if getattr(sub, "is_claude_code", False):
                 if _server_needs(sub.name):
                     # Register passthrough worker for claude-code sub-agent
@@ -2067,7 +2079,7 @@ class AgentRuntime:
                 key = (a.instructions.name, a.model)
                 if key not in seen:
                     seen.add(key)
-            for sub in a.agents:
+            for sub in _iter_child_agents(a):
                 _collect(sub)
 
         _collect(agent)
@@ -2235,7 +2247,7 @@ class AgentRuntime:
                 return
             if a.model and a.model not in seen:
                 seen.add(a.model)
-            for sub in a.agents:
+            for sub in _iter_child_agents(a):
                 _collect(sub)
 
         _collect(agent)
@@ -2295,7 +2307,7 @@ class AgentRuntime:
                 if not getattr(nested_agent, "external", False):
                     if self._has_worker_tools(nested_agent):
                         return True
-        return any(self._has_worker_tools(sub) for sub in agent.agents)
+        return any(self._has_worker_tools(sub) for sub in _iter_child_agents(agent))
 
     # ── Plan (compile without executing) ────────────────────────────
 
