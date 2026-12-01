@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Minimum `urllib3` raised to 2.8.0: CVE-2026-44431, CVE-2026-44432, CVE-2026-97687, CVE-2026-97689 (#528)
-- `poetry.lock` updated for CVEs in pyjwt, anyio, cryptography, pyasn1, langgraph-sdk, authlib, certifi and joserfc (#528, #536). This affects only this repo's development environment and the harness image; the published package doesn't pin these, so upgrade them in your own environment.
+- `poetry.lock` updated for CVEs in pyjwt, anyio, cryptography, pyasn1, langgraph-sdk, authlib, certifi, joserfc and mcp (CVE-2026-115563) (#528, #536, #544). This affects only this repo's development environment and the harness image; the published package doesn't pin these, so upgrade them in your own environment.
 
 ## [2.0.0] - 2026-08-03
 
