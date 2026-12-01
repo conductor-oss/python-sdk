@@ -50,6 +50,14 @@ jobs:
       - name: LLM provider check
         timeout-minutes: 1
         run: |
+          # List the Claude models this key can use. A retired model then shows its
+          # candidate replacements in the same log. Informational only: never fails the step.
+          echo "Claude models available to ANTHROPIC_API_KEY (GET /v1/models):"
+          curl -sS -m 15 -o "$RUNNER_TEMP/models.json" 'https://api.anthropic.com/v1/models?limit=1000' \
+            -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' || true
+          jq -r '.data[].id' "$RUNNER_TEMP/models.json" 2>/dev/null \
+            || { cat "$RUNNER_TEMP/models.json" 2>/dev/null; echo; } || true
+
           fail=0
           probe() {  # label, url, curl args...
             local label=$1 url=$2; shift 2
@@ -68,7 +76,9 @@ jobs:
           probe "OpenAI $openai_model" https://api.openai.com/v1/responses \
             -H "authorization: Bearer $OPENAI_API_KEY" \
             -d "{\"model\":\"$openai_model\",\"input\":\"ping\",\"max_output_tokens\":16,\"reasoning\":{\"effort\":\"none\"}}"
-          for model in claude-sonnet-4-6 claude-sonnet-4-5; do
+          # Every Anthropic model the e2e suites call. Keep this in step with the
+          # suites: grep e2e/ for "anthropic/claude-".
+          for model in claude-sonnet-4-6; do
             probe "Anthropic $model" https://api.anthropic.com/v1/messages \
               -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' \
               -d "{\"model\":\"$model\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}"
@@ -84,11 +94,13 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
+      # Java runs only the Conductor server JAR here. From 3.34.0-rc3 the server
+      # is built for Java 25 (class file version 69) and fails at startup on 21.
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Cache server JAR
         id: jar_cache
