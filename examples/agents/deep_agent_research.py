@@ -100,25 +100,15 @@ def get_weather(city: str) -> str:
 weather_analyst = Agent(
     name="weather_analyst",
     model=settings.llm_model,
-    instructions=(
-        "You are a weather analyst. Call get_weather for each city you are given. "
-        "Write the full forecast for each city to weather-<city>.md with write_file, "
-        "then reply with a two-sentence summary and the file paths."
-    ),
+    instructions="You are a weather analyst. Write the forecasts you look up to files.",
     tools=[get_weather],
-    metadata={
-        "description": "Looks up and compares the weather in several cities. Give it the full list of cities."
-    },
+    metadata={"description": "Looks up and compares the weather in several cities."},
 )
 
 agent = deep_agent(
     name="travel_planner",
     model=settings.llm_model,
-    instructions=(
-        "You are a travel assistant. Delegate all weather lookups to weather_analyst "
-        "in one call with every city. Then write your recommendation to report.md "
-        "and tell the user what you chose and why."
-    ),
+    instructions="You are a travel assistant. Write your recommendation to report.md.",
     subagents=[weather_analyst],
     approval=["write_file"],
 )
