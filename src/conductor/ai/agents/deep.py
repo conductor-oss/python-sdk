@@ -99,6 +99,15 @@ conversation. It writes long results to a file in its own directory and returns
 a short summary plus the file path. Delegate when a step would otherwise fill
 your context with material you only need a summary of.
 
+## Calling several tools at once
+You can call several tools or sub-agents in one response; they run at the same
+time and you get all the results together. Do this whenever the calls do not
+depend on each other.
+
+## Long tool results
+A tool may keep a long result in a file and return its path and the first part
+of the content. Read the file when you need the rest.
+
 ## Finishing
 When every step is completed, give the user the result they asked for in your
 final message, in the same turn or the next one. Marking the last todo
@@ -116,6 +125,11 @@ absolute paths such as "/report.md". Put long results in a file in your
 directory. The calling agent sees only your final message, so finish with a
 short summary and the full path of every file you wrote, as write_file returned
 it.
+
+## Calling several tools at once
+You can call several tools in one response; they run at the same time and you
+get all the results together. Do this whenever the calls do not depend on each
+other.
 """
 
 
