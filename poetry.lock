@@ -476,7 +476,7 @@ description = "Composable command line interface toolkit"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "sys_platform != \"emscripten\" and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\") or extra == \"adk\" or extra == \"agents\""
+markers = "(sys_platform != \"emscripten\" or extra == \"adk\" or extra == \"agents\") and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\")"
 files = [
     {file = "click-8.4.2-py3-none-any.whl", hash = "sha256:e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76"},
     {file = "click-8.4.2.tar.gz", hash = "sha256:9a6cea6e60b17ebe0a44c5cc636d94f09bd66142c1cd7d8b4cd731c4917a15f6"},
@@ -508,7 +508,7 @@ files = [
     {file = "colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"},
     {file = "colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44"},
 ]
-markers = {main = "(extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\") and platform_system == \"Windows\" or (extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\" or extra == \"claude\") and platform_system == \"Windows\" and sys_platform != \"emscripten\"", dev = "sys_platform == \"win32\""}
+markers = {main = "(extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\" or sys_platform != \"emscripten\") and platform_system == \"Windows\" and (extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\" or extra == \"claude\")", dev = "sys_platform == \"win32\""}
 
 [[package]]
 name = "coverage"
@@ -1712,15 +1712,15 @@ files = [
 
 [[package]]
 name = "mcp"
-version = "1.28.1"
+version = "1.30.0"
 description = "Model Context Protocol SDK"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\""
 files = [
-    {file = "mcp-1.28.1-py3-none-any.whl", hash = "sha256:2726bca5e7193f61c5dde8b12500a6de2d9acf6d1a1c0be9e8c2e706437991df"},
-    {file = "mcp-1.28.1.tar.gz", hash = "sha256:d51e36a5f5644faea4f85ea649bfffa6bc6c26770d42798ad6a3de3d2ba69683"},
+    {file = "mcp-1.30.0-py3-none-any.whl", hash = "sha256:666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0"},
+    {file = "mcp-1.30.0.tar.gz", hash = "sha256:445414625fce5c295faa505bb11bacece661ab6f4028d57c935db57820b7a3e4"},
 ]
 
 [package.dependencies]
@@ -2255,7 +2255,7 @@ description = "C parser in Python"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "implementation_name != \"PyPy\" and platform_python_implementation != \"PyPy\" and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\")"
+markers = "implementation_name != \"PyPy\" and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\") and platform_python_implementation != \"PyPy\""
 files = [
     {file = "pycparser-3.0-py3-none-any.whl", hash = "sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992"},
     {file = "pycparser-3.0.tar.gz", hash = "sha256:600f49d217304a5902ac3c37e1281c9fe94e4d0489de643a9504c5cdfdfc6b29"},
@@ -3538,7 +3538,7 @@ description = "Provider of IANA time zone data"
 optional = true
 python-versions = ">=2"
 groups = ["main"]
-markers = "(extra == \"adk\" or extra == \"agents\") and platform_system == \"Windows\""
+markers = "platform_system == \"Windows\" and (extra == \"adk\" or extra == \"agents\")"
 files = [
     {file = "tzdata-2026.2-py2.py3-none-any.whl", hash = "sha256:bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7"},
     {file = "tzdata-2026.2.tar.gz", hash = "sha256:9173fde7d80d9018e02a662e168e5a2d04f87c41ea174b139fbef642eda62d10"},
@@ -3693,7 +3693,7 @@ description = "The lightning-fast ASGI server."
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "sys_platform != \"emscripten\" and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\") or extra == \"adk\" or extra == \"agents\""
+markers = "(sys_platform != \"emscripten\" or extra == \"adk\" or extra == \"agents\") and (extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"adk\")"
 files = [
     {file = "uvicorn-0.50.2-py3-none-any.whl", hash = "sha256:4ae72a385630bcc17a0adb8290f26c993865e0b43a2114c2aab96420172c056a"},
     {file = "uvicorn-0.50.2.tar.gz", hash = "sha256:b92bf03509b82bcb9d49e7335b4fd364518ad021c2dc18b4e6a2fec8c955a0bb"},
