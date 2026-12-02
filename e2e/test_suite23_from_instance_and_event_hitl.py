@@ -28,6 +28,8 @@ No mocks for Gap B structure.  Gap A spies on the runtime's own respond
 plumbing (not an LLM) to assert deterministic HTTP targeting.
 """
 
+import os
+
 import pytest
 
 from conductor.ai.agents import (
@@ -42,6 +44,8 @@ from conductor.ai.agents import (
 from conductor.ai.agents.result import AgentEvent, AgentHandle, AgentStream
 
 pytestmark = [pytest.mark.e2e]
+
+ANTHROPIC_MODEL = os.environ.get("CONDUCTOR_AGENT_ANTHROPIC_MODEL", "anthropic/claude-sonnet-4-6")
 
 
 # ===================================================================
@@ -228,12 +232,12 @@ class _Team:
         return GuardrailResult(passed="secret" not in content)
 
     # Returns None — attributes-only agent (docstring instructions).
-    @agent(model="anthropic/claude-sonnet-4-6")
+    @agent(model=ANTHROPIC_MODEL)
     def researcher(self):
         """You research topics thoroughly."""
 
     # Returns a str — dynamic instructions referencing instance state.
-    @agent(model="anthropic/claude-sonnet-4-6", agents=["researcher"], strategy=Strategy.HANDOFF)
+    @agent(model=ANTHROPIC_MODEL, agents=["researcher"], strategy=Strategy.HANDOFF)
     def manager(self):
         return f"You manage the researcher. DB={self.db_name}"
 
@@ -245,7 +249,7 @@ class _Factory:
     def custom(self):
         return Agent(
             name="custom_built",
-            model="anthropic/claude-sonnet-4-6",
+            model=ANTHROPIC_MODEL,
             instructions="Built by a factory method.",
         )
 
@@ -259,7 +263,7 @@ def _agent_def_from_plan(plan_result):
 class TestFromInstance:
     """Resolve @agent methods on an instance into Agent objects."""
 
-    MODEL = "anthropic/claude-sonnet-4-6"
+    MODEL = ANTHROPIC_MODEL
 
     # ── Discovery ──────────────────────────────────────────────────────
 
@@ -355,22 +359,22 @@ class TestFromInstance:
             def child(self):
                 """Child."""
 
-            @agent(model="anthropic/claude-sonnet-4-6", agents=["child"])
+            @agent(model=ANTHROPIC_MODEL, agents=["child"])
             def parent(self):
                 """Parent."""
 
         parent = Agent.from_instance(T(), "parent")
-        assert parent.agents[0].model == "anthropic/claude-sonnet-4-6", (
+        assert parent.agents[0].model == ANTHROPIC_MODEL, (
             "Sub-agent must inherit the parent's model when it declares none."
         )
 
     def test_cyclic_subagents_raise(self):
         class Cyclic:
-            @agent(model="anthropic/claude-sonnet-4-6", agents=["b"])
+            @agent(model=ANTHROPIC_MODEL, agents=["b"])
             def a(self):
                 """A."""
 
-            @agent(model="anthropic/claude-sonnet-4-6", agents=["a"])
+            @agent(model=ANTHROPIC_MODEL, agents=["a"])
             def b(self):
                 """B."""
 

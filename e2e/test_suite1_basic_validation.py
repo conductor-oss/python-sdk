@@ -28,7 +28,8 @@ from conductor.ai.agents import (
 
 pytestmark = pytest.mark.e2e
 
-MODEL = "anthropic/claude-sonnet-4-6"
+ANTHROPIC_MODEL = os.environ.get("CONDUCTOR_AGENT_ANTHROPIC_MODEL", "anthropic/claude-sonnet-4-6")
+MODEL = ANTHROPIC_MODEL
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────

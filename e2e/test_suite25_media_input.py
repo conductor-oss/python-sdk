@@ -43,6 +43,7 @@ pytestmark = [
 
 TIMEOUT = 120
 OPENAI_MODEL = os.environ.get("CONDUCTOR_AGENT_LLM_MODEL", "openai/gpt-4o-mini")
+ANTHROPIC_MODEL = os.environ.get("CONDUCTOR_AGENT_ANTHROPIC_MODEL", "anthropic/claude-sonnet-4-6")
 
 # ── Test image (self-contained) ───────────────────────────────────────────────
 # A 600x200 PNG rendering the exact text "MELON7391" (black on white), committed
@@ -86,7 +87,7 @@ POSITIVE_CASES = [
     pytest.param("OPENAI_API_KEY", OPENAI_MODEL, id="openai"),
     pytest.param(
         "ANTHROPIC_API_KEY",
-        "anthropic/claude-sonnet-4-5",
+        ANTHROPIC_MODEL,
         id="anthropic",
         marks=_ANTHROPIC_MEDIA_SKIP,
     ),
@@ -96,7 +97,7 @@ POSITIVE_CASES = [
 # (no media is sent at all), so neither is expected to fail.
 COUNTERFACTUAL_CASES = [
     pytest.param("OPENAI_API_KEY", OPENAI_MODEL, id="openai"),
-    pytest.param("ANTHROPIC_API_KEY", "anthropic/claude-sonnet-4-5", id="anthropic"),
+    pytest.param("ANTHROPIC_API_KEY", ANTHROPIC_MODEL, id="anthropic"),
 ]
 
 
