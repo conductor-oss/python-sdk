@@ -20,7 +20,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CONDUCTOR_SERVER_VERSION: ${{ vars.CONDUCTOR_SERVER_VERSION || '3.32.1' }}
+  # Tracks the org-level E2E_TEST_OSS_CONDUCTOR_VERSION, set by conductor's
+  # publish.yml on each release (shared with the pull_request.yml docker e2e).
+  # Fork PRs can't read org vars, so they fall back to the pinned default.
+  CONDUCTOR_SERVER_VERSION: ${{ vars.E2E_TEST_OSS_CONDUCTOR_VERSION || '3.33.0' }}
 
 jobs:
   agent-e2e:
@@ -30,7 +33,65 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CONDUCTOR_SERVER_URL: http://localhost:8080/api
+      # Default model for every suite. Tracks the org-level E2E_TEST_OPENAI_MODEL
+      # (provider-prefixed, e.g. openai/gpt-6-luna); fork PRs can't read org
+      # vars, so they fall back to the pinned default. The Orkes-Developers
+      # OpenAI project only allows the gpt-5.6 / gpt-6 families; gpt-6-luna is
+      # OpenAI's replacement for gpt-4o-mini, which shuts down on 2027-01-14.
+      CONDUCTOR_AGENT_LLM_MODEL: ${{ vars.E2E_TEST_OPENAI_MODEL || 'openai/gpt-6-luna' }}
+      # Anthropic model for e2e suites. Tracks org-level E2E_TEST_ANTHROPIC_MODEL
+      # (provider-prefixed); fork PRs fall back to the pinned default.
+      CONDUCTOR_AGENT_ANTHROPIC_MODEL: ${{ vars.E2E_TEST_ANTHROPIC_MODEL || 'anthropic/claude-sonnet-4-6' }}
+      # Anthropic LLM-as-judge model (plain name, no provider prefix) for suite 1.
+      CONDUCTOR_AGENT_JUDGE_MODEL: ${{ vars.E2E_TEST_ANTHROPIC_JUDGE_MODEL || 'claude-sonnet-4-6' }}
+      SKIP_IMAGE_GEN: 'true'  # no image models in the Orkes-Developers OpenAI project; dall-e-3 is retired, so re-enabling also needs gpt-image-1
+      SKIP_TTS: 'true'  # tts-1 is not enabled in the Orkes-Developers OpenAI project (HTTP 403)
     steps:
+      # A dead key, exhausted quota, retired model or provider outage makes
+      # every agent test fail at its client timeout, three times over with
+      # reruns — the job then hits timeout-minutes before pytest prints a
+      # single traceback. Call each model the suites use directly, before any
+      # setup: the HTTP status and body name the cause in seconds.
+      - name: LLM provider check
+        timeout-minutes: 1
+        run: |
+          # List the Claude models this key can use. A retired model then shows its
+          # candidate replacements in the same log. Informational only: never fails the step.
+          echo "Claude models available to ANTHROPIC_API_KEY (GET /v1/models):"
+          curl -sS -m 15 -o "$RUNNER_TEMP/models.json" 'https://api.anthropic.com/v1/models?limit=1000' \
+            -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' || true
+          jq -r '.data[].id' "$RUNNER_TEMP/models.json" 2>/dev/null \
+            || { cat "$RUNNER_TEMP/models.json" 2>/dev/null; echo; } || true
+
+          fail=0
+          probe() {  # label, url, curl args...
+            local label=$1 url=$2; shift 2
+            local code
+            code=$(curl -sS -m 15 -o "$RUNNER_TEMP/probe.json" -w '%{http_code}' "$url" "$@" \
+              -H 'content-type: application/json') || true
+            echo "$label: HTTP $code"
+            if [ "$code" != 200 ]; then
+              echo "::error::$label check failed (HTTP $code; 000 = no response in 15s)"
+              cat "$RUNNER_TEMP/probe.json" 2>/dev/null || true; echo
+              fail=1
+            fi
+          }
+          # Responses API, as the server uses; 16 is its minimum max_output_tokens.
+          openai_model=${CONDUCTOR_AGENT_LLM_MODEL#openai/}
+          probe "OpenAI $openai_model" https://api.openai.com/v1/responses \
+            -H "authorization: Bearer $OPENAI_API_KEY" \
+            -d "{\"model\":\"$openai_model\",\"input\":\"ping\",\"max_output_tokens\":16,\"reasoning\":{\"effort\":\"none\"}}"
+          # Every Anthropic model the e2e suites call, derived from the same env
+          # vars the suites read so the probe can never drift from them.
+          anthropic_model=${CONDUCTOR_AGENT_ANTHROPIC_MODEL#anthropic/}
+          judge_model=${CONDUCTOR_AGENT_JUDGE_MODEL#anthropic/}
+          for model in $(printf '%s\n' "$anthropic_model" "$judge_model" | sort -u); do
+            probe "Anthropic $model" https://api.anthropic.com/v1/messages \
+              -H "x-api-key: $ANTHROPIC_API_KEY" -H 'anthropic-version: 2023-06-01' \
+              -d "{\"model\":\"$model\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}"
+          done
+          exit $fail
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -40,11 +101,13 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
+      # Java runs only the Conductor server JAR here. From 3.34.0-rc3 the server
+      # is built for Java 25 (class file version 69) and fails at startup on 21.
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Cache server JAR
         id: jar_cache
@@ -66,7 +129,12 @@ jobs:
           # mcp 2.0 dropped mcp.server.fastmcp, which mcp-testkit's server and
           # tool modules still import — hold the resolver on the 1.x line until
           # the testkit ships a 2.x-compatible release.
-          pip install pytest pytest-asyncio pytest-xdist pytest-rerunfailures mcp-testkit 'mcp<2'
+          # pytest 9.2.0 silently breaks --dist=loadgroup with pytest-xdist 3.8.0:
+          # xdist_group marks are ignored, so grouped suites (shared ports, shared
+          # server credentials) run in parallel and collide. Fixed on xdist master
+          # (pytest-dev/pytest-xdist#1388), not yet released. Once a pytest-xdist
+          # release after 3.8.0 is out, drop the pytest cap and require that xdist.
+          pip install 'pytest<9.2' pytest-asyncio pytest-xdist pytest-rerunfailures mcp-testkit 'mcp<2'
 
       - name: Start mcp-testkit
         run: |
@@ -111,6 +179,16 @@ jobs:
           mkdir -p results
           pytest e2e/ -v --tb=short -n 3 --dist=loadgroup \
             --junitxml=results/junit-e2e.xml
+
+      # The uploaded server.log is lost when the run is re-run, and a run
+      # killed at timeout-minutes never prints pytest's tracebacks — keep the
+      # server's own errors in the job log, which survives both.
+      - name: Show server errors
+        if: failure() || cancelled()
+        run: |
+          [ -f server.log ] || exit 0
+          grep -nE ' (ERROR|WARN) |Exception|[Qq]uota|rate.?limit|\b(401|403|404|429)\b' server.log \
+            | grep -vE 'cannot init (Cohere|Mistral)' | tail -150 || true
 
       # e2e/conftest.py pytest.skip()s the whole session when the server is
       # unreachable — without this guard a boot failure after the health gate

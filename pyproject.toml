@@ -36,7 +36,7 @@ deprecated = ">=1.2.14"
 python-dateutil = "^2.8.2"
 httpx = {version = ">=0.26.0", extras = ["http2"]}
 h2 = ">=4.1.0"
-urllib3 = ">=2.6.3"
+urllib3 = ">=2.8.0"
 cloudpickle = ">=2.0"
 
 # Agent framework integrations — optional, activated via [tool.poetry.extras] below.
@@ -201,7 +201,7 @@ markers = [
     "slow_sync: long-running sync lease-extension tests (~90s)",
     "slow_async: long-running async lease-extension tests (~90s)",
     "slow_test_all: long-running aggregate workflow-client test_all (~83s)",
-    "server_timeout_unreliable: depends on server-side task timeout firing in a bounded window; excluded from CI",
+    "server_timeout_unreliable: depends on server-side task timeout firing in a bounded window; deselected in the shared-server long-* buckets, still run against the dedicated OSS stack (--bucket=all)",
 ]
 
 [tool.coverage.run]

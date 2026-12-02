@@ -28,7 +28,8 @@ from conductor.ai.agents import (
 
 pytestmark = pytest.mark.e2e
 
-MODEL = "anthropic/claude-sonnet-4-6"
+ANTHROPIC_MODEL = os.environ.get("CONDUCTOR_AGENT_ANTHROPIC_MODEL", "anthropic/claude-sonnet-4-6")
+MODEL = ANTHROPIC_MODEL
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -365,7 +366,6 @@ def _judge_call_anthropic(model: str, system: str, user: str) -> str:
         max_tokens=1024,
         system=system,
         messages=[{"role": "user", "content": user}],
-        temperature=0,
     )
     return response.content[0].text.strip()
 
