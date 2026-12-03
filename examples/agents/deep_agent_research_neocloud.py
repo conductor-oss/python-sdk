@@ -14,6 +14,10 @@ Requirements:
     - TAVILY_API_KEY as environment variable (https://tavily.com, the free tier is enough)
 
 MAX_COMPANIES bounds the run; a full "find all" run takes a long time.
+
+Every search and fetch is cached under workspace/search-cache so a rerun does
+not spend API credits again. RESEARCH_OFFLINE=1 serves everything from the
+cache: a query that was never run is answered from the cached results instead.
 """
 
 import hashlib
@@ -39,6 +43,9 @@ TASK = (
 
 PREVIEW_CHARS = 4000
 
+CACHE_DIR = Path(__file__).parent / "workspace" / "search-cache"
+OFFLINE = os.environ.get("RESEARCH_OFFLINE") == "1"
+
 
 def _tavily(endpoint: str, body: dict) -> dict:
     key = os.environ.get("TAVILY_API_KEY")
@@ -57,6 +64,48 @@ def _tavily(endpoint: str, body: dict) -> dict:
         raise RuntimeError(f"tavily {endpoint} failed: {e.code} {e.read()[:300]!r}") from e
 
 
+def _cached(kind: str, key: str, fetch) -> dict | None:
+    path = CACHE_DIR / kind / (hashlib.sha1(key.encode("utf-8")).hexdigest() + ".json")
+    if path.exists():
+        return json.loads(path.read_text())
+    if OFFLINE:
+        return None
+    data = fetch()
+    if "error" not in data:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+    return data
+
+
+def _search_live(query: str) -> list:
+    data = _tavily("search", {"query": query, "max_results": 10, "search_depth": "basic"})
+    return [
+        {
+            "title": r.get("title", ""),
+            "url": r.get("url", ""),
+            "published": r.get("published_date"),
+            "snippet": (r.get("content") or "")[:300],
+        }
+        for r in data.get("results", [])
+    ]
+
+
+def _search_cache(query: str) -> list:
+    """Rank every cached result by how many words of the query it contains."""
+    words = set(query.lower().split())
+    seen, scored = set(), []
+    for f in (CACHE_DIR / "search").glob("*.json"):
+        for r in json.loads(f.read_text()).get("results", []):
+            if r["url"] in seen:
+                continue
+            seen.add(r["url"])
+            hits = sum(w in (r["title"] + " " + r["snippet"]).lower() for w in words)
+            if hits:
+                scored.append((hits, r))
+    scored.sort(key=lambda x: -x[0])
+    return [r for _, r in scored]
+
+
 @tool
 def web_search(query: str, max_results: int = 5) -> dict:
     """Search the web. Returns the title, URL and a snippet of each result.
@@ -65,21 +114,18 @@ def web_search(query: str, max_results: int = 5) -> dict:
         query: What to search for.
         max_results: How many results to return, 1 to 10.
     """
-    data = _tavily(
-        "search",
-        {"query": query, "max_results": max(1, min(max_results, 10)), "search_depth": "basic"},
-    )
-    return {
-        "results": [
-            {
-                "title": r.get("title", ""),
-                "url": r.get("url", ""),
-                "published": r.get("published_date"),
-                "snippet": (r.get("content") or "")[:300],
-            }
-            for r in data.get("results", [])
-        ]
-    }
+    key = " ".join(query.lower().split())
+    data = _cached("search", key, lambda: {"results": _search_live(query)})
+    results = data["results"] if data else _search_cache(query)
+    return {"results": results[: max(1, min(max_results, 10))]}
+
+
+def _fetch_live(url: str) -> dict:
+    data = _tavily("extract", {"urls": [url], "format": "markdown"})
+    if not data.get("results"):
+        failed = data.get("failed_results") or [{}]
+        return {"error": f"could not fetch {url}: {failed[0].get('error', 'unknown error')}"}
+    return {"text": data["results"][0].get("raw_content") or ""}
 
 
 @tool
@@ -89,11 +135,12 @@ def web_fetch(url: str, context: ToolContext = None) -> dict:
     Args:
         url: The page to fetch.
     """
-    data = _tavily("extract", {"urls": [url], "format": "markdown"})
-    if not data.get("results"):
-        failed = data.get("failed_results") or [{}]
-        return {"error": f"could not fetch {url}: {failed[0].get('error', 'unknown error')}"}
-    text = data["results"][0].get("raw_content") or ""
+    data = _cached("fetch", url, lambda: _fetch_live(url))
+    if data is None:
+        return {"error": f"could not fetch {url}: offline and not cached"}
+    if "error" in data:
+        return data
+    text = data["text"]
     host = urllib.parse.urlparse(url).netloc.replace("www.", "")
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
     path = deep_files.resolve(context, f"sources/{host}-{digest}.md")
