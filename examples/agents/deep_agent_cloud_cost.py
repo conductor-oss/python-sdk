@@ -15,7 +15,9 @@ boto3's default credential chain, so give the workers a read-only identity:
 The identity needs the managed policy ReadOnlyAccess plus ce:Get* and
 ce:Describe* (Cost Explorer is not in ReadOnlyAccess). Compute Optimizer and
 Trusted Advisor are optional: when they are not enabled the tool says so and
-the report lists it as a data gap.
+the report lists it as a data gap. For anything the structured tools do not
+cover, the agents have aws_cli: one AWS CLI command at a time, behind a code
+guardrail that allows reads only (see _aws_cli_readonly.py).
 
 Requirements:
     - Conductor server with LLM support
@@ -23,6 +25,7 @@ Requirements:
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
     - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-6-luna as environment variable
     - boto3 (pip install boto3), in fixture mode too, and the AWS variables above
+    - the aws CLI on the PATH, for the aws_cli tool
 
 COST_SOURCE=fixture serves every tool from _cloud_cost_fixture.json instead of
 AWS, to try the agent without an account. Live answers are cached under
@@ -38,6 +41,7 @@ tool says which.
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -45,6 +49,7 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
 from conductor.ai.agents.deep import deep_agent, export_run, list_run_files, read_run_file
+from _aws_cli_readonly import readonly_guard, run_readonly_aws
 from settings import settings
 
 TASK = (
@@ -639,11 +644,36 @@ def database_inventory() -> dict:
     return _answer("database_inventory", "", fetch)
 
 
+# ── anything else: the AWS CLI, behind a read-only guardrail ──────────────
+
+
+@tool(guardrails=[readonly_guard])
+def aws_cli(command: str) -> dict:
+    """Run one read-only AWS CLI command for anything the other tools do not cover: EKS clusters and their versions,
+    NAT gateways, log group sizes and retention, RDS snapshots, CloudTrail events, what runs in a region.
+
+    Only reads are allowed (describe-*, get-*, list-*, search-*, lookup-*, filter-*, s3 ls, help); anything else is
+    blocked by a guardrail and the reason comes back as the result. No shell, one command. Keep the output small
+    with --query, --max-items and filters. --region must be one of the regions in scope.
+
+    Args:
+        command: The command, for example ``aws eks list-clusters --region us-east-2``.
+    """
+    if SOURCE == "fixture" or OFFLINE:
+        return {"error": "aws_cli is not available in fixture or offline mode"}
+    regions = os.environ.get("AWS_REGIONS", "").split(",") if os.environ.get("AWS_REGIONS") else []
+    asked = re.search(r"--region[= ]([\w-]+)", command)
+    if regions and asked and asked.group(1) not in regions:
+        return {"error": f"region {asked.group(1)} is out of scope; regions in scope: {', '.join(regions)}"}
+    return run_readonly_aws(command)
+
+
 # ── agents ────────────────────────────────────────────────────────────────
 
 FINDINGS = (
     "Write findings.md: each finding with its evidence, the estimated monthly saving, "
-    "how confident you are, and the action. A tool error is a data gap: report it, do not treat it as zero."
+    "how confident you are, and the action. A tool error is a data gap: report it, do not treat it as zero. "
+    "Keep findings.md under about 200 lines: findings and the numbers behind them, not raw tool output."
 )
 
 compute_analyst = Agent(
@@ -653,7 +683,7 @@ compute_analyst = Agent(
         "You analyse the compute side of an AWS account with read-only tools: instance "
         "sizing, commitments, and idle resources. " + FINDINGS
     ),
-    tools=[rightsizing_recommendations, compute_optimizer_recommendations, commitment_coverage, idle_resources],
+    tools=[rightsizing_recommendations, compute_optimizer_recommendations, commitment_coverage, idle_resources, aws_cli],
     metadata={"description": "Finds compute savings: rightsizing, commitments, idle resources."},
 )
 
@@ -664,7 +694,7 @@ storage_analyst = Agent(
         "You analyse the storage side of an AWS account with read-only tools: S3, EBS and "
         "snapshots. " + FINDINGS
     ),
-    tools=[storage_review, idle_resources],
+    tools=[storage_review, idle_resources, aws_cli],
     metadata={"description": "Finds storage savings: S3 tiering and lifecycle, EBS types, snapshots."},
 )
 
@@ -675,7 +705,7 @@ database_analyst = Agent(
         "You analyse the databases of an AWS account with read-only tools: RDS and "
         "ElastiCache sizing, usage and reservations. " + FINDINGS
     ),
-    tools=[database_inventory, commitment_coverage],
+    tools=[database_inventory, commitment_coverage, aws_cli],
     metadata={"description": "Finds database savings: over-provisioned or unused instances, reservations."},
 )
 
@@ -689,7 +719,7 @@ agent = deep_agent(
         "confidence and risk of each. Use the analysts for the detail. Say plainly what you "
         "could not check and why."
     ),
-    tools=[cost_by_service, cost_breakdown, cost_anomalies, trusted_advisor_cost_checks],
+    tools=[cost_by_service, cost_breakdown, cost_anomalies, trusted_advisor_cost_checks, aws_cli],
     subagents=[compute_analyst, storage_analyst, database_analyst],
     max_turns=60,
 )
