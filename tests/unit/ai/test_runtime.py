@@ -2916,3 +2916,154 @@ class TestRunSettings:
         runtime._start_via_server = MagicMock(return_value=("wf-7", None, []))
         runtime.start(Agent(name="t", model="openai/gpt-4o"), "hi", run_settings=rs)
         assert runtime._start_via_server.call_args.kwargs["run_settings"] is rs
+
+
+def _planner_read_tool(path: str) -> str:
+    """Read a file for planner."""
+    return path
+
+
+def _fallback_patch_tool(path: str) -> str:
+    """Patch a file for fallback."""
+    return path
+
+
+def _executor_write_tool(path: str) -> str:
+    """Write a file for executor."""
+    return path
+
+
+class TestPlanExecuteSlotTraversal:
+    """Verify runtime traversal visits planner= and fallback= named slots."""
+
+    @pytest.fixture()
+    def runtime(self):
+        with patch("conductor.client.orkes_clients.OrkesClients"):
+            with patch("conductor.ai.agents.runtime.worker_manager.TaskHandler", create=True):
+                from conductor.ai.agents.runtime.config import AgentConfig
+                from conductor.ai.agents.runtime.runtime import AgentRuntime
+
+                config = AgentConfig(auto_start_workers=False)
+                return AgentRuntime(settings=config)
+
+    def _build_plan_execute_agent(self, *, parent_tools=None, include_fallback=True):
+        from conductor.ai.agents import Strategy
+        from conductor.ai.agents.tool import tool
+
+        read_tool = tool(_planner_read_tool)
+        patch_tool = tool(_fallback_patch_tool)
+        write_tool = tool(_executor_write_tool)
+
+        planner = Agent(
+            name="coder_planner",
+            model="anthropic/claude-sonnet-4-6",
+            tools=[read_tool],
+        )
+        fallback = (
+            Agent(
+                name="coder_fallback",
+                model="openai/gpt-4.1",
+                tools=[patch_tool],
+            )
+            if include_fallback
+            else None
+        )
+        return Agent(
+            name="coder",
+            model="openai/gpt-4o",
+            strategy=Strategy.PLAN_EXECUTE,
+            planner=planner,
+            fallback=fallback,
+            tools=parent_tools if parent_tools is not None else [write_tool],
+        )
+
+    def test_collect_worker_names_includes_planner_and_fallback_tools(self, runtime):
+        agent = self._build_plan_execute_agent()
+        names = runtime._collect_worker_names(agent)
+        assert "_executor_write_tool" in names
+        assert "_planner_read_tool" in names
+        assert "_fallback_patch_tool" in names
+
+    def test_register_workers_registers_planner_and_fallback_tools(self, runtime):
+        agent = self._build_plan_execute_agent()
+        registered_by_agent = {}
+
+        def fake_register(tools, agent_name, **kwargs):
+            from conductor.ai.agents.tool import get_tool_def
+
+            registered_by_agent[agent_name] = [get_tool_def(t).name for t in tools]
+
+        with patch(
+            "conductor.ai.agents.runtime.tool_registry.ToolRegistry.register_tool_workers",
+            side_effect=fake_register,
+        ):
+            runtime._register_workers(agent)
+
+        assert registered_by_agent["coder"] == ["_executor_write_tool"]
+        assert registered_by_agent["coder_planner"] == ["_planner_read_tool"]
+        assert registered_by_agent["coder_fallback"] == ["_fallback_patch_tool"]
+
+    def test_has_worker_tools_detects_planner_only_workers(self, runtime):
+        from conductor.ai.agents.tool import http_tool
+
+        ht = http_tool(name="api", description="Call API", url="http://example.com", method="GET")
+        agent = self._build_plan_execute_agent(parent_tools=[ht], include_fallback=False)
+        assert runtime._has_worker_tools(agent) is True
+
+    def test_ensure_models_visits_planner_and_fallback(self, runtime):
+        agent = self._build_plan_execute_agent()
+        seen_models = []
+        runtime._ensure_model = seen_models.append
+        runtime._ensure_models_for_agent(agent)
+        assert set(seen_models) == {
+            "openai/gpt-4o",
+            "anthropic/claude-sonnet-4-6",
+            "openai/gpt-4.1",
+        }
+
+    def test_external_planner_skipped_for_worker_collection_and_registration(self, runtime):
+        from conductor.ai.agents import Strategy
+        from conductor.ai.agents.tool import tool
+
+        planner = Agent(
+            name="remote_planner",
+            tools=[tool(_planner_read_tool)],
+        )
+        assert planner.external is True
+        parent = Agent(
+            name="parent",
+            model="openai/gpt-4o",
+            strategy=Strategy.PLAN_EXECUTE,
+            planner=planner,
+            tools=[tool(_executor_write_tool)],
+        )
+        assert runtime._collect_worker_names(parent) == {"_executor_write_tool"}
+
+        registered_agents = []
+        with patch(
+            "conductor.ai.agents.runtime.tool_registry.ToolRegistry.register_tool_workers",
+            side_effect=lambda tools, agent_name, **kwargs: registered_agents.append(agent_name),
+        ):
+            runtime._register_workers(parent)
+        assert registered_agents == ["parent"]
+
+    def test_has_stateful_tools_checks_planner_and_fallback(self):
+        from conductor.ai.agents import Strategy
+        from conductor.ai.agents.runtime.runtime import _has_stateful_tools
+        from conductor.ai.agents.tool import tool
+
+        planner = Agent(
+            name="stateful_planner",
+            model="openai/gpt-4o",
+            tools=[tool(_planner_read_tool)],
+            stateful=True,
+        )
+        parent = Agent(
+            name="parent",
+            model="openai/gpt-4o",
+            strategy=Strategy.PLAN_EXECUTE,
+            planner=planner,
+            tools=[tool(_executor_write_tool)],
+        )
+        assert _has_stateful_tools(parent) is True
+
