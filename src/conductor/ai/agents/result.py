@@ -831,6 +831,10 @@ class AgentStream:
                     tool_calls.append({"name": ev.tool_name, "result": ev.result})
             elif ev.type == EventType.DONE:
                 output = ev.output
+                if finish_reason == FinishReason.ERROR:
+                    # The ERROR reported a failed task the agent recovered from.
+                    status = Status.COMPLETED
+                    error_message = None
                 finish_reason = FinishReason.STOP
             elif ev.type == EventType.ERROR:
                 output = ev.content
@@ -980,6 +984,10 @@ def _build_result_from_events(
                 tool_calls.append({"name": ev.tool_name, "result": ev.result})
         elif ev.type == EventType.DONE:
             output = ev.output
+            if finish_reason == FinishReason.ERROR:
+                # The ERROR reported a failed task the agent recovered from.
+                status = Status.COMPLETED
+                error_message = None
             finish_reason = FinishReason.STOP
         elif ev.type == EventType.ERROR:
             output = ev.content

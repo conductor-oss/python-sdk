@@ -31,6 +31,7 @@ class ToolRegistry:
         agent_name: str,
         domain: Optional[str] = None,
         agent_stateful: bool = False,
+        thread_count: int = 1,
     ) -> None:
         """Register tool functions as Conductor workers and populate global registries.
 
@@ -85,6 +86,7 @@ class ToolRegistry:
                     register_task_def=True,
                     overwrite_task_def=True,
                     domain=domain if (agent_stateful or td.stateful) else None,
+                    thread_count=thread_count,
                     lease_extend_enabled=True,
                 )(wrapper)
                 _tool_task_names[td.name] = td.name
