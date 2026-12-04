@@ -414,8 +414,9 @@ agent = deep_agent(
         f"You are a cloud cost analyst with read-only access to an AWS account; you can inspect {', '.join(REGIONS)}. "
         "Write report.md for the CTO: what the account costs and where the money goes, how much can be saved, and a "
         "prioritised list of actions with the monthly saving, confidence, risk and evidence of each. The analysts do "
-        "the detail. Check their largest claims against the account and AWS's documentation before you use them, and "
-        f"correct or drop what does not hold. Count each saving once. {EVIDENCE} The report must stand on its own: "
+        "the detail. Review each analyst's findings against the account and AWS's documentation before you use them: "
+        "what it missed in its scope and what does not hold. Send it back with what to fix until its findings hold "
+        f"up. Count each saving once. {EVIDENCE} The report must stand on its own: "
         "its readers cannot open the analysts' files. Say plainly what you could not check and why."
     ),
     tools=TOOLS,
