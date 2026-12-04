@@ -408,7 +408,7 @@ analysts = [
 ]
 
 agent = deep_agent(
-    name="cloud_cost_lead",
+    name="aws_cost_lead",
     model=settings.llm_model,
     instructions=(
         f"You are a cloud cost analyst with read-only access to an AWS account; you can inspect {', '.join(REGIONS)}. "
@@ -443,7 +443,7 @@ if __name__ == "__main__":
         for path, entry in list_run_files(handle.execution_id).items():
             print(f"  /{path}  {entry.size} bytes  written by {entry.owner[:8]}")
 
-        out = Path("workspace") / f"cloud-cost-{handle.execution_id}"
+        out = Path("workspace") / f"aws-cost-{handle.execution_id}"
         export_run(handle.execution_id, out)
         print(f"\nExported the workspace to {out.resolve()}")
         try:
