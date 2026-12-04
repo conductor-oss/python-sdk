@@ -81,7 +81,8 @@ a status changes, never twice in a row, and never skip the plan on a multi-step
 task. Your current plan is shown to you under "Context" on every turn.
 
 ## Files
-Every agent in this run shares one file workspace. Paths that start with "/"
+You see every file in this run. A sub-agent sees your files and its own, but
+not those of other sub-agents or of its earlier calls. Paths that start with "/"
 are absolute; a relative path is resolved from your own directory, which for you
 is the root, so "/report.md" and "report.md" are the same file. Write anything
 long or anything worth keeping to a file instead of repeating it in the
@@ -97,7 +98,10 @@ Each sub-agent is a tool. Delegate a self-contained piece of work with a clear
 request and everything it needs to know; it does not see your plan or this
 conversation. It writes long results to a file in its own directory and returns
 a short summary plus the file path. Delegate when a step would otherwise fill
-your context with material you only need a summary of.
+your context with material you only need a summary of. Every call starts a fresh
+sub-agent in a new directory: it does not remember earlier calls and cannot read
+their files. To send work back, say what to fix and include what it needs from
+the earlier result.
 
 ## Calling several tools at once
 You can call several tools or sub-agents in one response; they run at the same
