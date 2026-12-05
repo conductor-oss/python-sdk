@@ -5,11 +5,13 @@ from typing import Optional, TYPE_CHECKING
 from conductor.client.agent_client import AgentClient
 from conductor.client.authorization_client import AuthorizationClient
 from conductor.client.configuration.configuration import Configuration
+from conductor.client.file_client import FileClient
 
 if TYPE_CHECKING:
     from conductor.client.telemetry.metrics_collector_base import MetricsCollectorBase
 from conductor.client.integration_client import IntegrationClient
 from conductor.client.metadata_client import MetadataClient
+from conductor.client.orkes.orkes_file_client import OrkesFileClient
 from conductor.client.orkes.orkes_integration_client import OrkesIntegrationClient
 from conductor.client.orkes.orkes_metadata_client import OrkesMetadataClient
 from conductor.client.orkes.orkes_prompt_client import OrkesPromptClient
@@ -64,6 +66,9 @@ class OrkesClients:
 
     def get_schema_client(self) -> SchemaClient:
         return OrkesSchemaClient(self.configuration)
+
+    def get_file_client(self) -> FileClient:
+        return OrkesFileClient(self.configuration)
 
     def get_agent_client(self) -> AgentClient:
         """Client for the ``/agent/*`` control-plane endpoints (start/deploy/
