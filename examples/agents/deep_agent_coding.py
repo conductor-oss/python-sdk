@@ -1,25 +1,11 @@
 """Deep agent — build a small module from a specification until its tests pass.
 
-A coding agent of the kind people use every day, built from the deep agent
-harness. The main agent plans, delegates the tests to a test-writer sub-agent
-that never sees the implementation, writes the code, runs the tests and fixes
-the code until they pass, then asks a reviewer sub-agent for a review.
-
-Demonstrates:
-    - A plan the main agent keeps up to date with write_todos
-    - Sub-agents with their own context: the test writer sees only the
-      specification, the reviewer sees only the code
-    - One shared workspace stored through Conductor's file API: the tests run in
-      a separate worker process that pulls the code and the tests from the
-      server, not from a local disk
-    - Ownership by structure: the tests live in the test writer's directory, and
-      the main agent cannot change them, only make them pass
-    - Long output kept out of the conversation: the full test log goes to a file
-      and the model gets a short summary
+The main agent gets a one-line goal instead of a step-by-step procedure. It must
+plan the work itself and decide when to use the test writer and the reviewer.
 
 Requirements:
     - Conductor server with LLM support
-    - conductor.file-storage.enabled=true on the server, and its GET /api/files listing
+    - conductor.file-storage.enabled=true on the server, and its GET /api/files/{workflowId}/search listing
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
     - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-4o-mini as environment variable
     - pytest installed in the Python environment that runs this script
@@ -37,7 +23,7 @@ from pathlib import Path
 
 from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
 from conductor.ai.agents import deep_files
-from conductor.ai.agents.deep import deep_agent, export_run, list_run_files, read_run_file
+from conductor.ai.agents.deep import deep_agent, export_run, list_run_files
 from conductor.ai.agents.tool import ToolContext
 from settings import settings
 
@@ -115,57 +101,21 @@ def run_tests(context: ToolContext = None) -> dict:
 test_writer = Agent(
     name="test_writer",
     model=settings.llm_model,
-    instructions=(
-        "You write pytest tests from a specification. You never see the "
-        "implementation, so test the behaviour the specification promises, "
-        "including its edge cases and its errors. Import the module under test "
-        "with `from semver import parse, compare, bump`. Write 15 to 25 focused "
-        "tests to test_semver.py with write_file. Do not implement the module."
-    ),
-    metadata={
-        "description": (
-            "Writes pytest tests for a specification without seeing the "
-            "implementation. Give it the full specification."
-        )
-    },
+    instructions="You write pytest tests for a specification without seeing the implementation.",
+    metadata={"description": "Writes tests for a specification."},
 )
 
 code_reviewer = Agent(
     name="code_reviewer",
     model=settings.llm_model,
-    instructions=(
-        "You review code against a specification. Read the file you are given "
-        "with read_file. Look for behaviour that contradicts the specification, "
-        "cases the code does not handle, and code that is hard to follow. Write "
-        "your findings to review.md, most important first, and reply with the "
-        "three most important findings and the path of review.md."
-    ),
-    metadata={
-        "description": (
-            "Reviews a source file against a specification. Give it the path of "
-            "the file and the full specification."
-        )
-    },
+    instructions="You review code against a specification.",
+    metadata={"description": "Reviews code against a specification."},
 )
 
 agent = deep_agent(
     name="coding_agent",
     model=settings.llm_model,
-    instructions=(
-        "You are a software engineer. Build what the user's specification "
-        "describes, in this order:\n"
-        "1. Ask test_writer for the tests, giving it the full specification.\n"
-        "2. Write the implementation to the path the specification names.\n"
-        "3. Call run_tests. While tests fail, read the failures, fix the "
-        "implementation, and run them again. You cannot change the tests. If you "
-        "are certain a test contradicts the specification, stop fixing and say "
-        "which test and why.\n"
-        "4. Ask code_reviewer to review the implementation against the "
-        "specification. Apply fixes for real defects it finds and run the tests "
-        "again.\n"
-        "5. Reply with the final test result, what you changed after review, and "
-        "anything you left open."
-    ),
+    instructions="You are a software engineer. Deliver working, tested code for the user's request.",
     tools=[run_tests],
     subagents=[test_writer, code_reviewer],
     max_turns=40,
@@ -192,8 +142,3 @@ if __name__ == "__main__":
         out = Path("workspace") / f"coding-{handle.execution_id}"
         export_run(handle.execution_id, out)
         print(f"\nExported the workspace to {out.resolve()}")
-        try:
-            print("--- /src/semver.py ---")
-            print(read_run_file(handle.execution_id, "/src/semver.py"))
-        except FileNotFoundError:
-            print("(no /src/semver.py)")

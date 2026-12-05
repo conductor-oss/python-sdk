@@ -484,8 +484,12 @@ def _as_subagent(sub: Agent, approval: Tuple[str, ...]) -> Agent:
         *(_with_approval(t, approval) for t in missing),
     ]
     if isinstance(sub.instructions, str):
-        copied.instructions = f"{sub.instructions.rstrip()}\n\n{SUBAGENT_INSTRUCTIONS}"
+        copied.instructions = f"{sub.instructions.rstrip()}\n\nToday is {_today()}.\n\n{SUBAGENT_INSTRUCTIONS}"
     return copied
+
+
+def _today() -> str:
+    return dt.date.today().strftime("%A, %B %d, %Y")
 
 
 def deep_agent(
@@ -548,8 +552,7 @@ def deep_agent(
 
     # The model's idea of today comes from its training data, which makes it
     # argue with dated tool results; tell it the date.
-    today = dt.date.today().strftime("%A, %B %d, %Y")
-    full_instructions = f"{DEFAULT_INSTRUCTIONS}\nToday is {today}.\n"
+    full_instructions = f"{DEFAULT_INSTRUCTIONS}\nToday is {_today()}.\n"
     if instructions:
         full_instructions += f"\n## Your task\n{instructions.strip()}\n"
 

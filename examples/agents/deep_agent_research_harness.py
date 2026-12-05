@@ -1,11 +1,11 @@
 """Deep agent — research agent harnesses and compare them with ours.
 
-Same harness and tools as deep_agent_research_neocloud_native.py (built-in
+Same harness and tools as deep_agent_research_neocloud.py (built-in
 OpenAI web search, plain page fetch, a file workspace). The task is different:
 survey the agent harness SDKs that exist today, profile the main ones, and say
 which of their ideas fit the Conductor agent harness and which do not.
 
-Requirements: as for deep_agent_research_neocloud_native.py.
+Requirements: as for deep_agent_research_neocloud.py.
 """
 
 import hashlib
@@ -88,7 +88,7 @@ TASK = (
 
 PREVIEW_CHARS = 4000
 
-CACHE_DIR = Path(__file__).parent / "workspace" / "search-cache" / "native"
+CACHE_DIR = Path(__file__).parent / "workspace" / "search-cache"
 SEARCH_MODEL = os.environ.get("SEARCH_MODEL", "gpt-6-luna")
 USER_AGENT = os.environ.get("FETCH_USER_AGENT", "Mozilla/5.0 (research agent)")
 OFFLINE = os.environ.get("RESEARCH_OFFLINE") == "1"
