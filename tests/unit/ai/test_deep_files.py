@@ -1,7 +1,7 @@
 """Tests for the deep agent's Conductor file backend.
 
 Uses a real in-process HTTP server (no mocks, per repo test policy) that emulates
-the file API and the workflow API. ``GET /api/files?workflowId=`` returns a
+the file API and the workflow API. ``GET /api/files/{workflowId}/search`` returns a
 ``SearchResult`` of only the files that workflow owns. ``GET /api/workflow/{id}``
 returns the parent id and the sub-workflow tasks, so the client can find the
 workflow family. Downloads follow the server's family rule: a workflow may read
@@ -111,9 +111,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/api/files":
+        m = re.fullmatch(r"/api/files/([^/]+)/search", url.path)
+        if m:
             query = parse_qs(url.query)
-            caller = query["workflowId"][0]
+            caller = m.group(1)
             start = int(query.get("start", ["0"])[0])
             size = int(query.get("size", ["100"])[0])  # the server's default page
             items = [r for r in STATE.records.values()
@@ -138,6 +139,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        m = re.fullmatch(r"/api/files/([^/]+)/([^/]+)", url.path)
+        if m:
+            caller, file_id = m.groups()
+            if STATE.records[file_id]["workflowId"] not in family(caller):
+                return self._json(403, {"message": "forbidden"})
+            return self._json(200, STATE.records[file_id])
         m = re.fullmatch(r"/api/files/([^/]+)/([^/]+)/download-url", url.path)
         if m:
             caller, file_id = m.groups()

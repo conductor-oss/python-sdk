@@ -33,7 +33,7 @@ data gap.
 
 Requirements:
     - Conductor server with LLM support
-    - conductor.file-storage.enabled=true on the server, and its GET /api/files listing
+    - conductor.file-storage.enabled=true on the server, and its GET /api/files/{workflowId}/search listing
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
     - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-6-luna as environment variable
     - boto3 and openai (pip install boto3 openai), the aws CLI on the PATH
@@ -45,14 +45,20 @@ workspace/cost-cache, per identity, region list and month. Documentation
 searches and pages are cached under workspace/aws-docs-cache, and the Price
 List files (one per service and region, downloaded once a month; EC2's is
 about 300 MB) under workspace/aws-price-cache.
+
+Each tool worker runs WORKER_THREADS threads, so the analysts' parallel calls
+do not queue behind one slow call. A documentation search gives up after
+SEARCH_TIMEOUT_SECONDS.
 """
 
 import csv
+import dataclasses
 import hashlib
 import html
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -65,7 +71,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from openai import OpenAI
 
 from _aws_cli_readonly import readonly_guard, run_readonly_aws
-from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
+from conductor.ai.agents import Agent, AgentConfig, AgentRuntime, EventType, tool
 from conductor.ai.agents.deep import deep_agent, export_run, list_run_files, read_run_file
 from settings import settings
 
@@ -78,6 +84,9 @@ REGIONS = [r.strip() for r in os.environ.get("AWS_REGIONS", os.environ.get("AWS_
 SEARCH_MODEL = os.environ.get("SEARCH_MODEL", "gpt-6-luna")
 WORKSPACE = Path(__file__).parent / "workspace"
 PRICE_LIST = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/{region}/index.csv"
+WORKER_THREADS = 10
+SEARCH_TIMEOUT_SECONDS = 120
+_PRICE_LIST_LOCKS: dict[Path, threading.Lock] = {}
 PAGE_CHARS = 12_000  # of a documentation page, per call; `find` narrows a long page to what matters
 
 
@@ -204,7 +213,7 @@ def _search(query: str) -> dict:
         "Return up to 8 results as a JSON array and nothing else. Each item has "
         '"title", "url" and "snippet": the sentences from the page that answer the query, quoted.'
     )
-    response = OpenAI().responses.create(
+    response = OpenAI(timeout=SEARCH_TIMEOUT_SECONDS, max_retries=2).responses.create(
         model=SEARCH_MODEL,
         tools=[{"type": "web_search", "filters": {"allowed_domains": ["aws.amazon.com"]}}],
         input=prompt,
@@ -314,13 +323,15 @@ def aws_docs_fetch(url: str, find: str = "") -> dict:
 def _price_list(service: str, region: str) -> Path:
     """The Price List CSV of one service in one region, downloaded once a month."""
     path = WORKSPACE / "aws-price-cache" / f"{datetime.now(timezone.utc):%Y-%m}-{service}-{region}.csv"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_suffix(".part")
-        with urllib.request.urlopen(PRICE_LIST.format(service=service, region=region), timeout=600) as response, part.open("wb") as out:
-            while chunk := response.read(1 << 20):
-                out.write(chunk)
-        part.rename(path)
+    # One download per file: parallel calls for the same file would write the same .part file.
+    with _PRICE_LIST_LOCKS.setdefault(path, threading.Lock()):
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(".part")
+            with urllib.request.urlopen(PRICE_LIST.format(service=service, region=region), timeout=600) as response, part.open("wb") as out:
+                while chunk := response.read(1 << 20):
+                    out.write(chunk)
+            part.rename(path)
     return path
 
 
@@ -426,7 +437,8 @@ agent = deep_agent(
 
 
 if __name__ == "__main__":
-    with AgentRuntime() as runtime:
+    config = dataclasses.replace(AgentConfig.from_env(), worker_thread_count=WORKER_THREADS)
+    with AgentRuntime(settings=config) as runtime:
         started = datetime.now()
         handle = runtime.start(agent, TASK)
         print(f"Started: {handle.execution_id}\n")

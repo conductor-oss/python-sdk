@@ -92,7 +92,8 @@ def story_is_complete(context: dict) -> bool:
     spawn pickling cannot carry closures. As compiled, ``context["messages"]`` is the LLM's
     *input* history, so the newest verdict it can see is the previous turn's and the loop
     ends one turn after the critic approves. With the stop_when edit (agentic/stop_wiring.py)
-    it holds every tool result so far, so it sees the verdict on the turn the critic gives it.
+    it holds this turn's tool results, so it sees the verdict on the turn the critic gives it.
+    A verdict over 1,024 characters is not copied into that variable, so keep it short.
     """
     iteration = context.get("iteration", 0)
     verdict = find_verdict(context.get("messages"))

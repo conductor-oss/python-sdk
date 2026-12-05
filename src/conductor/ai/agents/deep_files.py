@@ -9,7 +9,7 @@ Every agent in a run sees one file tree. Two backends implement it:
   the caller, its ancestors and its descendants, and merges them. A parent sees
   its sub-agents' files and a sub-agent sees its parent's. Sibling sub-agents do
   not see each other's files. Needs ``conductor.file-storage.enabled=true`` and
-  the ``GET /api/files`` listing.
+  the ``GET /api/files/{workflowId}/search`` listing.
 - ``local``: a directory per run on the worker's disk. For development only:
   workers on different machines do not share it.
 
@@ -195,9 +195,9 @@ class ConductorBackend(_Backend):
         with self._lock:
             if self._client is None:
                 from conductor.client.configuration.configuration import Configuration
-                from conductor.client.file_client import FileClient
+                from conductor.client.orkes_clients import OrkesClients
 
-                self._client = FileClient(Configuration())
+                self._client = OrkesClients(configuration=Configuration()).get_file_client()
             return self._client
 
     def _workflows(self):

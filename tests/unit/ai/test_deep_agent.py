@@ -331,6 +331,7 @@ def test_deep_agent_assembles_tools_and_prompt(tmp_path, monkeypatch):
     assert wired is not analyst
     assert wired.instructions.startswith("Compare cities.")
     assert wired.instructions.endswith(SUBAGENT_INSTRUCTIONS)
+    assert "Today is" in wired.instructions
     # The copy shares the workspace but not the plan, and approval applies to it.
     sub_tools = {get_tool_def(t).name: get_tool_def(t) for t in wired.tools}
     assert "write_todos" not in sub_tools
