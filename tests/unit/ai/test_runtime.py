@@ -1565,6 +1565,65 @@ class TestRuntimeStream:
         assert len(error_events) == 1
         assert "connection lost" in error_events[0].content
 
+    def test_stream_continues_after_task_error(self, runtime):
+        """An ERROR for a failed task does not end the stream while the execution runs."""
+        agent = Agent(name="test", model="openai/gpt-4o")
+
+        runtime._prepare_workers = MagicMock()
+        runtime._start_via_server = MagicMock(return_value=("wf-stream-retry", None, []))
+        runtime._agent_client.get_status = MagicMock(
+            return_value={"status": "RUNNING", "isComplete": False, "isRunning": True}
+        )
+        runtime._agent_client.stream_sse = MagicMock(
+            return_value=iter(
+                [
+                    {"event": "error", "data": {"content": "path refused", "toolName": "write_file"}},
+                    {"event": "thinking", "data": {"content": "retrying"}},
+                    {"event": "done", "data": {"output": "done"}},
+                ]
+            )
+        )
+
+        events = list(runtime.stream(agent, "Hello"))
+        assert [e.type for e in events] == [EventType.ERROR, EventType.THINKING, EventType.DONE]
+
+    def test_stream_stops_on_error_that_ended_the_execution(self, runtime):
+        agent = Agent(name="test", model="openai/gpt-4o")
+
+        runtime._prepare_workers = MagicMock()
+        runtime._start_via_server = MagicMock(return_value=("wf-stream-dead", None, []))
+        runtime._agent_client.get_status = MagicMock(
+            return_value={"status": "FAILED", "isComplete": True, "isRunning": False}
+        )
+        runtime._agent_client.stream_sse = MagicMock(
+            return_value=iter(
+                [
+                    {"event": "error", "data": {"content": "Workflow FAILED", "toolName": "workflow"}},
+                    {"event": "thinking", "data": {"content": "never read"}},
+                ]
+            )
+        )
+
+        events = list(runtime.stream(agent, "Hello"))
+        assert [e.type for e in events] == [EventType.ERROR]
+
+    @pytest.mark.asyncio
+    async def test_stream_sse_async_continues_after_task_error(self, runtime):
+        async def fake_sse(_execution_id):
+            for ev in [
+                {"event": "error", "data": {"content": "path refused", "toolName": "write_file"}},
+                {"event": "done", "data": {"output": "done"}},
+            ]:
+                yield ev
+
+        runtime._agent_client.stream_sse_async = fake_sse
+        runtime._agent_client.get_status_async = AsyncMock(
+            return_value={"status": "RUNNING", "isComplete": False, "isRunning": True}
+        )
+
+        events = [e async for e in runtime._stream_sse_async("wf-async-retry")]
+        assert [e.type for e in events] == [EventType.ERROR, EventType.DONE]
+
     def test_stream_yields_tool_call_and_result(self, runtime):
         agent = Agent(name="test", model="openai/gpt-4o")
 

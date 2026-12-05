@@ -1128,6 +1128,7 @@ class AgentRuntime:
                     task_def=_default_task_def(w.name),
                     register_task_def=True,
                     overwrite_task_def=True,
+                    thread_count=self._config.worker_thread_count,
                     lease_extend_enabled=True,
                 )(wrapper)
             if workers:
@@ -1381,6 +1382,7 @@ class AgentRuntime:
                 agent.name,
                 domain=domain,
                 agent_stateful=getattr(agent, "stateful", False),
+                thread_count=self._config.worker_thread_count,
             )
             for t in agent.tools:
                 from conductor.ai.agents.tool import get_tool_def
@@ -3731,13 +3733,30 @@ class AgentRuntime:
         """
         # Transport, auth, reconnect and heartbeat detection live in the agent
         # client; the runtime only maps raw events to AgentEvent and stops on
-        # DONE/ERROR.
+        # DONE, or on an ERROR that ended the execution.
         for sse_event in self._agent_client.stream_sse(execution_id):
             agent_event = self._sse_to_agent_event(sse_event, execution_id)
             if agent_event is not None:
                 yield agent_event
-                if agent_event.type in (EventType.DONE, EventType.ERROR):
+                if agent_event.type == EventType.DONE:
                     return
+                if agent_event.type == EventType.ERROR and self._execution_finished(execution_id):
+                    return
+
+    def _execution_finished(self, execution_id: str) -> bool:
+        """Whether an ERROR event ended the execution or only reported a failed task.
+
+        The server sends an ERROR for every failed task, including one the agent
+        retries or works around (a tool call that is rejected and reissued), and
+        the same ERROR when the execution itself fails. Only the latter ends the
+        stream: stopping early shuts down the tool workers while the execution is
+        still running, and it then starves.
+        """
+        try:
+            return self.get_status(execution_id).is_complete
+        except Exception as e:
+            logger.warning("Could not read execution status after ERROR event: %s", e)
+            return True
 
     @staticmethod
     def _sse_to_agent_event(sse_event: Dict[str, Any], execution_id: str) -> Optional[AgentEvent]:
@@ -4347,8 +4366,20 @@ class AgentRuntime:
             agent_event = self._sse_to_agent_event(sse_event, execution_id)
             if agent_event is not None:
                 yield agent_event
-                if agent_event.type in (EventType.DONE, EventType.ERROR):
+                if agent_event.type == EventType.DONE:
                     return
+                if agent_event.type == EventType.ERROR and await self._execution_finished_async(
+                    execution_id
+                ):
+                    return
+
+    async def _execution_finished_async(self, execution_id: str) -> bool:
+        """Async version of :meth:`_execution_finished`."""
+        try:
+            return (await self.get_status_async(execution_id)).is_complete
+        except Exception as e:
+            logger.warning("Could not read execution status after ERROR event: %s", e)
+            return True
 
     async def _stream_polling_async(self, execution_id: str) -> AsyncIterator[AgentEvent]:
         """Async version of :meth:`_stream_polling`.
