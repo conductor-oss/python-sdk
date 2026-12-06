@@ -189,7 +189,7 @@ def aws_cli(command: str) -> dict:
     ElastiCache, S3, log groups), CloudWatch metrics, CloudTrail events, Compute Optimizer and Cost Explorer
     recommendations, Trusted Advisor.
 
-    Reads only (describe-*, get-*, list-*, search-*, lookup-*, filter-*, s3 ls, help); anything else is blocked and
+    Reads only (describe-*, get-*, list-*, search-*, lookup-*, filter-*, s3 ls); anything else is blocked and
     the reason comes back as the result. One command, no shell. Keep the output small with --query, --max-items
     and filters. Without --region the first region in scope is used.
 

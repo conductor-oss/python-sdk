@@ -8,7 +8,7 @@ What passes:
     - one ``aws <service> <operation> [options]`` command, no shell;
     - an operation whose verb is a read (describe-, get-, list-, search-,
       lookup-, filter-, head-, batch-get-, simulate-, validate-, estimate-,
-      preview-), ``s3 ls``, or ``help``;
+      preview-) or ``s3 ls``;
     - options other than the ones below.
 
 What is blocked:
@@ -121,7 +121,7 @@ def check_readonly(command: str) -> str | None:
         if option in BLOCKED_OPTIONS:
             return f"{option} is not allowed: {BLOCKED_OPTIONS[option]}"
     if "help" in argv or "--help" in argv:
-        return None
+        return "help is not allowed; run the command and read the error message instead"
     service, operation = [*argv, ""][:2]
     if not service or not operation or service.startswith("-") or operation.startswith("-"):
         return "expected: aws <service> <operation> [options]"
@@ -201,7 +201,7 @@ def run_readonly_aws(command: str, timeout: int = 90) -> dict:
     argv = _argv(command)
     if argv[0] != "aws":
         argv.insert(0, "aws")
-    if "--output" not in command and "help" not in argv:
+    if "--output" not in command:
         argv += ["--output", "json"]
     env = {**os.environ, "AWS_PAGER": ""}
     try:
