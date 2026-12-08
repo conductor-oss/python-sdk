@@ -1,30 +1,18 @@
 """Deep agent — research agent harnesses and compare them with ours.
 
-Same harness and tools as deep_agent_research_neocloud.py (built-in
-OpenAI web search, plain page fetch, a file workspace). The task is different:
+Same harness and tools as deep_agent_research_neocloud.py (the server's
+web_search and web_fetch, a file workspace). The task is different:
 survey the agent harness SDKs that exist today, profile the main ones, and say
 which of their ideas fit the Conductor agent harness and which do not.
 
 Requirements: as for deep_agent_research_neocloud.py.
 """
 
-import hashlib
-import html
-import json
-import os
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-from html.parser import HTMLParser
 from pathlib import Path
 
-from openai import OpenAI
-
-from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
-from conductor.ai.agents import deep_files
+from conductor.ai.agents import Agent, AgentRuntime, EventType
 from conductor.ai.agents.deep import deep_agent, export_run, list_run_files, read_run_file
-from conductor.ai.agents.tool import ToolContext
+from deep_agent_research_neocloud import web_fetch, web_search
 from settings import settings
 
 MAX_FRAMEWORKS = 8
@@ -85,175 +73,6 @@ TASK = (
     "source for every claim about another product or author.\n\n"
     "Our harness:\n" + OUR_HARNESS
 )
-
-PREVIEW_CHARS = 4000
-
-CACHE_DIR = Path(__file__).parent / "workspace" / "search-cache"
-SEARCH_MODEL = os.environ.get("SEARCH_MODEL", "gpt-6-luna")
-USER_AGENT = os.environ.get("FETCH_USER_AGENT", "Mozilla/5.0 (research agent)")
-OFFLINE = os.environ.get("RESEARCH_OFFLINE") == "1"
-
-
-def _cached(kind: str, key: str, fetch) -> dict | None:
-    path = CACHE_DIR / kind / (hashlib.sha1(key.encode("utf-8")).hexdigest() + ".json")
-    if path.exists():
-        return json.loads(path.read_text())
-    if OFFLINE:
-        return None
-    data = fetch()
-    if "error" not in data:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data))
-    return data
-
-
-def _search_live(query: str) -> list:
-    """One Responses API call with the built-in web_search tool."""
-    prompt = (
-        f"Search the web for: {query}\n"
-        "Return up to 10 results as a JSON array and nothing else. Each item has "
-        '"title", "url", "published" (YYYY-MM-DD or null) and "snippet" (one or two '
-        "sentences from the page that answer the query)."
-    )
-    response = OpenAI().responses.create(
-        model=SEARCH_MODEL, tools=[{"type": "web_search"}], input=prompt
-    )
-    results, annotations = [], []
-    for item in response.output:
-        if item.type != "message":
-            continue
-        for part in item.content:
-            text = getattr(part, "text", "") or ""
-            annotations += getattr(part, "annotations", None) or []
-            match = re.search(r"\[.*\]", text, re.S)
-            if match:
-                try:
-                    results = json.loads(match.group(0))
-                except json.JSONDecodeError:
-                    results = []
-    if not results:
-        results = [{"title": a.title, "url": a.url, "published": None, "snippet": ""}
-                   for a in annotations if getattr(a, "type", "") == "url_citation"]
-    seen, clean = set(), []
-    for r in results:
-        url = re.sub(r"[?&]utm_source=openai$", "", str(r.get("url") or ""))
-        if not url or url in seen:
-            continue
-        seen.add(url)
-        clean.append({
-            "title": str(r.get("title") or ""),
-            "url": url,
-            "published": r.get("published"),
-            "snippet": str(r.get("snippet") or "")[:300],
-        })
-    return clean
-
-
-def _search_cache(query: str) -> list:
-    """Rank every cached result by how many words of the query it contains."""
-    words = set(query.lower().split())
-    seen, scored = set(), []
-    for f in (CACHE_DIR / "search").glob("*.json"):
-        for r in json.loads(f.read_text()).get("results", []):
-            if r["url"] in seen:
-                continue
-            seen.add(r["url"])
-            hits = sum(w in (r["title"] + " " + r["snippet"]).lower() for w in words)
-            if hits:
-                scored.append((hits, r))
-    scored.sort(key=lambda x: -x[0])
-    return [r for _, r in scored]
-
-
-@tool
-def web_search(query: str, max_results: int = 5) -> dict:
-    """Search the web. Returns the title, URL and a snippet of each result.
-
-    Args:
-        query: What to search for.
-        max_results: How many results to return, 1 to 10.
-    """
-    key = " ".join(query.lower().split())
-    data = _cached("search", key, lambda: {"results": _search_live(query)})
-    results = data["results"] if data else _search_cache(query)
-    return {"results": results[: max(1, min(max_results, 10))]}
-
-
-class _Text(HTMLParser):
-    """Collects the visible text of a page, one block per line."""
-
-    SKIP = {"script", "style", "noscript", "svg", "head"}
-    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section"}
-
-    def __init__(self):
-        super().__init__()
-        self.parts, self.skip = [], 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.SKIP:
-            self.skip += 1
-        elif tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in self.SKIP and self.skip:
-            self.skip -= 1
-        elif tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.skip:
-            self.parts.append(data)
-
-    def text(self) -> str:
-        raw = html.unescape("".join(self.parts))
-        lines = [" ".join(line.split()) for line in raw.splitlines()]
-        return "\n".join(line for line in lines if line)
-
-
-def _fetch_live(url: str) -> dict:
-    req = urllib.request.Request(
-        url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"}
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            kind = resp.headers.get_content_type()
-            body = resp.read(5_000_000)
-    except (urllib.error.URLError, TimeoutError) as e:
-        return {"error": f"could not fetch {url}: {e}"}
-    if kind in ("text/html", "application/xhtml+xml"):
-        parser = _Text()
-        parser.feed(body.decode("utf-8", errors="replace"))
-        return {"text": parser.text()}
-    if kind.startswith("text/"):
-        return {"text": body.decode("utf-8", errors="replace")}
-    return {"error": f"could not fetch {url}: {kind} is not text"}
-
-
-@tool
-def web_fetch(url: str, context: ToolContext = None) -> dict:
-    """Fetch a web page as text.
-
-    Args:
-        url: The page to fetch.
-    """
-    data = _cached("fetch", url, lambda: _fetch_live(url))
-    if data is None:
-        return {"error": f"could not fetch {url}: offline and not cached"}
-    if "error" in data:
-        return data
-    text = data["text"]
-    host = urllib.parse.urlparse(url).netloc.replace("www.", "")
-    digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
-    path = deep_files.resolve(context, f"sources/{host}-{digest}.md")
-    deep_files.backend().write(context, path, f"# {url}\n\n{text}".encode("utf-8"))
-    return {
-        "path": "/" + path,
-        "chars": len(text),
-        "preview": text[:PREVIEW_CHARS],
-        "truncated": len(text) > PREVIEW_CHARS,
-    }
-
 
 framework_profiler = Agent(
     name="framework_profiler",

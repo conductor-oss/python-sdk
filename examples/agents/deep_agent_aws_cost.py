@@ -15,8 +15,8 @@ Tools:
     cost_and_usage   Cost Explorer, grouped by service, region, usage type...
     aws_cli          one read-only AWS CLI command, behind a code guardrail
                      (_aws_cli_readonly.py) and limited to the regions in scope
-    aws_docs_search  web search limited to aws.amazon.com
-    aws_docs_fetch   one aws.amazon.com page as text
+    aws_docs_search  web search of aws.amazon.com (the server's web_search tool)
+    aws_docs_fetch   one aws.amazon.com page as text (the server's web_fetch tool)
     aws_price        on-demand list prices from AWS's public Price List files
 
 Credentials never reach the model. The tools run in worker processes with
@@ -36,43 +36,42 @@ Requirements:
     - conductor.file-storage.enabled=true on the server, and its GET /api/files/{workflowId}/search listing
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
     - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-6-luna as environment variable
-    - boto3 and openai (pip install boto3 openai), the aws CLI on the PATH
-    - OPENAI_API_KEY as environment variable, for aws_docs_search; SEARCH_MODEL
-      picks the model that runs the searches (default gpt-6-luna)
+    - boto3 (pip install boto3), the aws CLI on the PATH
+    - the server's web_search and web_fetch tools; web_search runs on the agent's model,
+      which must be an OpenAI or Anthropic model
+
+The server does not limit web_search and web_fetch to aws.amazon.com; their descriptions
+ask the model to.
 
 Cost Explorer charges per request, so its answers are cached under
-workspace/cost-cache, per identity, region list and month. Documentation
-searches and pages are cached under workspace/aws-docs-cache, and the Price
-List files (one per service and region, downloaded once a month; EC2's is
-about 300 MB) under workspace/aws-price-cache.
+workspace/cost-cache, per identity, region list and month. Price lookups are
+cached under workspace/aws-docs-cache, and the Price List files (one per service
+and region, downloaded once a month; EC2's is about 300 MB) under
+workspace/aws-price-cache.
 
 Each tool worker runs WORKER_THREADS threads, so the analysts' parallel calls
-do not queue behind one slow call. A documentation search gives up after
-SEARCH_TIMEOUT_SECONDS.
+do not queue behind one slow call.
 """
 
 import csv
 import dataclasses
 import hashlib
-import html
 import json
 import os
 import re
 import threading
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from openai import OpenAI
 
 from _aws_cli_readonly import readonly_guard, run_readonly_aws
 from conductor.ai.agents import Agent, AgentConfig, AgentRuntime, EventType, tool
 from conductor.ai.agents.deep import deep_agent, export_run, list_run_files, read_run_file
+from conductor.ai.agents.tool import ToolDef
 from settings import settings
 
 TASK = (
@@ -81,13 +80,10 @@ TASK = (
 )
 
 REGIONS = [r.strip() for r in os.environ.get("AWS_REGIONS", os.environ.get("AWS_DEFAULT_REGION", "us-east-1")).split(",") if r.strip()]
-SEARCH_MODEL = os.environ.get("SEARCH_MODEL", "gpt-6-luna")
 WORKSPACE = Path(__file__).parent / "workspace"
 PRICE_LIST = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/{region}/index.csv"
 WORKER_THREADS = 10
-SEARCH_TIMEOUT_SECONDS = 120
 _PRICE_LIST_LOCKS: dict[Path, threading.Lock] = {}
-PAGE_CHARS = 12_000  # of a documentation page, per call; `find` narrows a long page to what matters
 
 
 def _cache(kind: str, key: str, fetch) -> dict:
@@ -207,117 +203,24 @@ def aws_cli(command: str) -> dict:
 # ── what AWS charges, and how: its pricing pages and documentation ────────
 
 
-def _search(query: str) -> dict:
-    prompt = (
-        f"Search AWS's own pricing pages and documentation for: {query}\n"
-        "Return up to 8 results as a JSON array and nothing else. Each item has "
-        '"title", "url" and "snippet": the sentences from the page that answer the query, quoted.'
-    )
-    response = OpenAI(timeout=SEARCH_TIMEOUT_SECONDS, max_retries=2).responses.create(
-        model=SEARCH_MODEL,
-        tools=[{"type": "web_search", "filters": {"allowed_domains": ["aws.amazon.com"]}}],
-        input=prompt,
-    )
-    text = response.output_text or ""
-    match = re.search(r"\[.*\]", text, re.S)
-    try:
-        results = json.loads(match.group(0)) if match else []
-    except json.JSONDecodeError:
-        results = []
-    clean = []
-    for r in results:
-        url = re.sub(r"[?&]utm_source=openai$", "", str(r.get("url") or ""))
-        if _is_aws(url):
-            clean.append({"title": str(r.get("title") or ""), "url": url, "snippet": str(r.get("snippet") or "")[:600]})
-    return {"results": clean} if clean else {"error": f"no aws.amazon.com result for {query!r}"}
+aws_docs_search = ToolDef(
+    name="aws_docs_search",
+    description=(
+        "Search AWS's pricing pages and documentation. Put site:aws.amazon.com in the query and use only "
+        "aws.amazon.com results. Use it for what AWS charges and how it bills: unit prices, what a baseline "
+        "includes, minimums, free allowances."
+    ),
+    tool_type="web_search",
+)
 
-
-@tool
-def aws_docs_search(query: str) -> dict:
-    """Search AWS's pricing pages and documentation (aws.amazon.com only). Use it for what AWS charges and how it
-    bills: unit prices, what a baseline includes, minimums, free allowances. Returns the title, URL and the quoted
-    passage of each result.
-
-    Args:
-        query: What to look up, for example "RDS gp3 baseline IOPS included by storage size".
-    """
-    return _cache("aws-docs-cache/search", " ".join(query.lower().split()), lambda: _search(query))
-
-
-def _is_aws(url: str) -> bool:
-    parts = urllib.parse.urlparse(url)
-    host = parts.hostname or ""
-    return parts.scheme == "https" and (host == "aws.amazon.com" or host.endswith(".aws.amazon.com"))
-
-
-class _Text(HTMLParser):
-    """The visible text of a page, one block per line."""
-
-    SKIP = frozenset({"script", "style", "noscript", "svg", "head", "nav", "footer"})
-    BLOCK = frozenset({"p", "div", "br", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "pre"})
-
-    def __init__(self):
-        super().__init__()
-        self.parts, self.skip = [], 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.SKIP:
-            self.skip += 1
-        elif tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in self.SKIP and self.skip:
-            self.skip -= 1
-        elif tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.skip:
-            self.parts.append(data)
-
-    def text(self) -> str:
-        lines = (" ".join(line.split()) for line in html.unescape("".join(self.parts)).splitlines())
-        return "\n".join(line for line in lines if line)
-
-
-def _fetch(url: str) -> dict:
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (cost review agent)"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            if not _is_aws(response.geturl()):
-                return {"error": f"{url} redirected outside aws.amazon.com"}
-            body = response.read(5_000_000).decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError) as e:
-        return {"error": f"could not fetch {url}: {e}"}
-    parser = _Text()
-    parser.feed(body)
-    return {"text": parser.text()}
-
-
-@tool
-def aws_docs_fetch(url: str, find: str = "") -> dict:
-    """Read one page of AWS's pricing pages or documentation (https://aws.amazon.com or a subdomain) as text.
-
-    Args:
-        url: The page, usually from aws_docs_search.
-        find: Optional words to look for; only the passages around them come back, which keeps a long page short.
-    """
-    if not _is_aws(url):
-        return {"error": "only https://aws.amazon.com pages and its subdomains (docs.aws.amazon.com...) can be read"}
-    page = _cache("aws-docs-cache/page", url, lambda: _fetch(url))
-    if "error" in page:
-        return page
-    text = page["text"]
-    if find.strip():
-        lines = text.splitlines()
-        words = [w.lower() for w in find.split()]
-        hits = [i for i, line in enumerate(lines) if all(w in line.lower() for w in words)]
-        if not hits:
-            hits = [i for i, line in enumerate(lines) if any(w in line.lower() for w in words)]
-        keep = sorted({j for i in hits for j in range(max(0, i - 3), min(len(lines), i + 6))})
-        text = "\n".join(lines[j] for j in keep) or f"(no passage mentions {find!r})"
-    return {"url": url, "chars": len(page["text"]), "text": text[:PAGE_CHARS], "truncated": len(text) > PAGE_CHARS}
+aws_docs_fetch = ToolDef(
+    name="aws_docs_fetch",
+    description=(
+        "Read one page of AWS's pricing pages or documentation (https://aws.amazon.com or a subdomain) as text; "
+        "read no other site. Give find to get only the lines that mention some words, which keeps a long page short."
+    ),
+    tool_type="web_fetch",
+)
 
 
 def _price_list(service: str, region: str) -> Path:
