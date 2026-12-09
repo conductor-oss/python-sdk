@@ -618,11 +618,20 @@ class TerminationEntry:
     def __init__(self, termination_cond):
         self.cond = termination_cond  # by value; conditions are plain-data classes
 
-    async def __call__(self, result: str = "", iteration: int = 0) -> object:
+    async def __call__(
+        self, result: str = "", iteration: int = 0, token_usage: object = None
+    ) -> object:
         from conductor.ai.agents.runtime.runtime import _call_user_fn, _resolve_loop_iteration
 
         iteration = _resolve_loop_iteration(iteration)
-        context = {"result": result, "messages": [], "iteration": iteration}
+        # The server sends the agent's token usage so far only when the condition limits tokens;
+        # an older server sends none.
+        context = {
+            "result": result,
+            "messages": [],
+            "iteration": iteration,
+            "token_usage": token_usage if isinstance(token_usage, dict) else {},
+        }
         try:
             outcome = await _call_user_fn(self.cond.should_terminate, context)
             return {"should_continue": not outcome.should_terminate, "reason": outcome.reason}

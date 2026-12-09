@@ -3,6 +3,7 @@
 Features NOT tested by Suites 1-11:
   - TextMentionTermination: agent stops when output contains sentinel text
   - MaxMessageTermination: agent stops after N LLM turns
+  - TokenUsageTermination: agent stops when its token usage passes a limit
   - TextGate: stops/allows sequential pipeline based on sentinel
   - Invalid model: server rejects nonexistent model
 
@@ -22,6 +23,7 @@ from conductor.ai.agents import (
     MaxMessageTermination,
     Strategy,
     TextMentionTermination,
+    TokenUsageTermination,
     tool,
 )
 from conductor.ai.agents.gate import TextGate
@@ -232,6 +234,76 @@ class TestSuite12TerminationGates:
         assert iterations < 25, (
             f"[MaxMessageTermination] DO_WHILE ran {iterations} iterations, "
             f"expected less than max_turns=25 after termination fired. {diag}"
+        )
+
+    # ── TokenUsageTermination ──────────────────────────────────────────
+
+    def test_token_usage_terminates_at_limit(self, runtime, model):
+        """TokenUsageTermination(max_total_tokens=1) stops on the first turn.
+
+        Every LLM call uses more than one token, so the limit is passed on
+        the first turn whatever the model answers. The server adds up the
+        agent's token usage in an INLINE task and passes it to the
+        termination worker as token_usage.
+
+        Counterfactual: if the server does not send token_usage, or the
+        worker does not read it, the condition sees no usage, returns
+        should_continue=true, and the loop keeps calling echo_tool.
+        """
+        agent = Agent(
+            name="e2e_s12_token_usage",
+            model=model,
+            max_turns=25,
+            instructions=(
+                "You are a counting assistant. You MUST use the echo_tool for every "
+                "step — never answer directly. Call echo_tool once per number with "
+                "{text: \"<number>\"}. After each tool result, call echo_tool again "
+                "for the next number. Continue until told to stop."
+            ),
+            tools=[echo_tool],
+            termination=TokenUsageTermination(max_total_tokens=1),
+        )
+        result = runtime.run(agent, "Count from 1 to 100.", timeout=TIMEOUT)
+        diag = _run_diagnostic(result)
+
+        assert result.execution_id, f"[TokenUsageTermination] No execution_id. {diag}"
+        assert result.status in ("COMPLETED", "TERMINATED"), (
+            f"[TokenUsageTermination] Expected COMPLETED or TERMINATED, "
+            f"got '{result.status}'. {diag}"
+        )
+
+        usage_task = _find_task_by_ref(result.execution_id, "e2e_s12_token_usage_token_usage")
+        assert usage_task is not None, (
+            f"[TokenUsageTermination] No token usage task found. {diag}"
+        )
+        usage = _task_output(usage_task)
+        assert usage.get("total_tokens", 0) > 1, (
+            f"[TokenUsageTermination] Expected total_tokens > 1 from the token "
+            f"usage task, got output={usage}. {diag}"
+        )
+
+        term_task = _find_task_by_ref(result.execution_id, "e2e_s12_token_usage_termination")
+        assert term_task is not None, (
+            f"[TokenUsageTermination] No termination task found. {diag}"
+        )
+        sent = term_task.get("inputData", {}).get("token_usage")
+        assert isinstance(sent, dict) and sent.get("total_tokens", 0) > 1, (
+            f"[TokenUsageTermination] Expected token_usage in the termination "
+            f"task input, got {sent}. {diag}"
+        )
+        output = _task_output(term_task)
+        assert output.get("should_continue") is False, (
+            f"[TokenUsageTermination] Expected should_continue=false from "
+            f"termination task, got output={output}. {diag}"
+        )
+        assert "Total tokens" in str(output.get("reason")), (
+            f"[TokenUsageTermination] Expected a token limit reason, got output={output}. {diag}"
+        )
+
+        iterations = _get_loop_iterations(result.execution_id)
+        assert iterations == 1, (
+            f"[TokenUsageTermination] DO_WHILE ran {iterations} iterations, "
+            f"expected 1: the limit is passed on the first turn. {diag}"
         )
 
     # ── TextGate stops pipeline ────────────────────────────────────────

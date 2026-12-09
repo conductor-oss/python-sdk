@@ -1753,7 +1753,12 @@ class AgentRuntime:
         )
 
         termination_worker = TerminationEntry(termination_cond)
-        termination_worker.__annotations__ = {"result": str, "iteration": int, "return": object}
+        termination_worker.__annotations__ = {
+            "result": str,
+            "iteration": int,
+            "token_usage": object,
+            "return": object,
+        }
         probe_spawn_safety(termination_worker, task_name, group="system")
         worker_task(
             task_definition_name=task_name,
