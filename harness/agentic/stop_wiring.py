@@ -8,9 +8,13 @@ As compiled, stop_when's ``messages`` input is the storyteller LLM call's *input
 snapshot taken before that turn's critic call runs. The critic's verdict only reaches that
 snapshot when the next turn's LLM input is assembled, so stop_when sees each verdict one turn
 late and the loop runs one extra storyteller turn after the critic approves.
-``_last_tool_results`` is a workflow variable the compiler already keeps: every tool result so
-far, newest last, written after the critic and before stop_when. Pointing ``messages`` at it
-lets stop_when see the verdict on the same turn and stop the loop on the approving turn.
+``_last_tool_results`` is a workflow variable the compiler already keeps: one entry per tool
+result of the turn that just ran, written after the critic and before stop_when. Each entry has
+``name``, ``taskReferenceName`` and ``size``; a result of at most 1,024 characters is also copied
+into ``output``. The critic's verdict is a short JSON object, so it is copied. Pointing
+``messages`` at the variable lets stop_when see the verdict on the same turn and stop the loop on
+the approving turn. A verdict longer than 1,024 characters has no ``output``, and stop_when does
+not stop on it.
 
 This edits the compiler's output, so it has to be re-applied after every deploy. It reuses
 the ``messages`` input because the Python SDK's stop_when worker passes only ``result``,
