@@ -8,7 +8,7 @@ to files.
 web_search and web_fetch are the server's tools: the server runs the search on
 the agent's own model and reads a page (HTML, PDF or text) as text, a page of
 lines at a time or only the lines that mention some words. No worker runs them.
-deep_agent_research_harness.py and deep_agent_research_rsi.py use them too.
+deep_agent_research_harness.py uses them too.
 
 Requirements:
     - Conductor server with LLM support and the web_search and web_fetch tools
