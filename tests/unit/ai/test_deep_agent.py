@@ -332,6 +332,7 @@ def test_deep_agent_assembles_tools_and_prompt(tmp_path, monkeypatch):
     assert wired.instructions.startswith("Compare cities.")
     assert wired.instructions.endswith(SUBAGENT_INSTRUCTIONS)
     assert "Today is" in wired.instructions
+    assert "Give the source of each claim" in wired.instructions
     # The copy shares the workspace but not the plan, and approval applies to it.
     sub_tools = {get_tool_def(t).name: get_tool_def(t) for t in wired.tools}
     assert "write_todos" not in sub_tools
@@ -361,5 +362,6 @@ def test_deep_agent_without_instructions_uses_the_default_prompt_and_date():
     agent = deep_agent(name="a", model="m")
     assert agent.instructions.startswith(DEFAULT_INSTRUCTIONS)
     assert "Today is" in agent.instructions
+    assert "Give the source of each claim" in agent.instructions
     assert "## Your task" not in agent.instructions
     assert names(agent) == ["write_todos", "ls", "read_file", "write_file", "edit_file"]
