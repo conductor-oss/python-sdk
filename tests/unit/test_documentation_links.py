@@ -26,6 +26,7 @@ CANONICAL_DOCS = [
     ROOT / "examples" / "agents" / "adk" / "README.md",
     ROOT / "examples" / "agents" / "langgraph" / "README.md",
     ROOT / "examples" / "agents" / "openai" / "README.md",
+    ROOT / "examples" / "agents" / "persistent_agent" / "README.md",
 ]
 
 

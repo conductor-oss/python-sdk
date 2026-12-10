@@ -25,6 +25,9 @@ the Conductor CLI manages the server with `conductor server start`.
 
 Framework-specific examples are in [ADK](adk/README.md),
 [LangGraph](langgraph/README.md), and [OpenAI Agents SDK](openai/README.md).
+For an end-to-end persistent agent architecture (heartbeat schedules, webhook
+wakeups, nightly memory consolidation, and deterministic approval gates), see
+[Persistent Agents](persistent_agent/README.md).
 Review tool side effects before using real credentials.
 
 Decision: [decision_router.py](decision_router.py) uses a decision `ToolDef` as a
