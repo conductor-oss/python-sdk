@@ -6,6 +6,25 @@ from conductor.client.http.async_api_client import AsyncApiClient
 from conductor.client.configuration.configuration import Configuration
 
 
+class TestAsyncApiClientCustomConnection(unittest.TestCase):
+
+    def test_configuration_async_http_connection_is_used(self):
+        """A custom httpx.AsyncClient set on Configuration.async_http_connection
+        should be passed through to the underlying AsyncRESTClientObject
+        instead of building a default one."""
+        custom_connection = Mock()
+        config = Configuration(
+            base_url="http://localhost:8080",
+            authentication_settings=None,
+        )
+        config.async_http_connection = custom_connection
+
+        client = AsyncApiClient(configuration=config)
+
+        self.assertIs(client.async_rest_client.connection, custom_connection)
+        self.assertFalse(client.async_rest_client._owns_connection)
+
+
 class TestAsyncApiClientMetricUri(unittest.TestCase):
 
     def setUp(self):
