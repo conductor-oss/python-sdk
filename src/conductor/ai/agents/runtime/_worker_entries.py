@@ -618,11 +618,26 @@ class TerminationEntry:
     def __init__(self, termination_cond):
         self.cond = termination_cond  # by value; conditions are plain-data classes
 
-    async def __call__(self, result: str = "", iteration: int = 0) -> object:
+    async def __call__(
+        self,
+        result: str = "",
+        iteration: int = 0,
+        token_usage: object = None,
+        elapsed_seconds: object = None,
+    ) -> object:
         from conductor.ai.agents.runtime.runtime import _call_user_fn, _resolve_loop_iteration
+        from conductor.ai.agents.termination import ELAPSED_SECONDS_KEY, TOKEN_USAGE_KEY
 
         iteration = _resolve_loop_iteration(iteration)
-        context = {"result": result, "messages": [], "iteration": iteration}
+        # The server sends the execution's token usage and seconds so far;
+        # an older server sends none.
+        context = {
+            "result": result,
+            "messages": [],
+            "iteration": iteration,
+            TOKEN_USAGE_KEY: token_usage if isinstance(token_usage, dict) else {},
+            ELAPSED_SECONDS_KEY: elapsed_seconds,
+        }
         try:
             outcome = await _call_user_fn(self.cond.should_terminate, context)
             return {"should_continue": not outcome.should_terminate, "reason": outcome.reason}

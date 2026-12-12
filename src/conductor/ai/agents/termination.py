@@ -25,6 +25,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+# The context key that holds the execution's token usage.
+TOKEN_USAGE_KEY = "token_usage"
+
+# The context key that holds the seconds since the execution started.
+ELAPSED_SECONDS_KEY = "elapsed_seconds"
+
 
 @dataclass
 class TerminationResult:
@@ -181,10 +187,34 @@ class MaxMessageTermination(TerminationCondition):
 
 
 class TokenUsageTermination(TerminationCondition):
-    """Terminate when cumulative token usage exceeds a budget.
+    """Stop when the token usage of the whole execution reaches a limit.
 
-    Checks ``context["token_usage"]`` which should be a dict with
-    ``prompt_tokens``, ``completion_tokens``, and/or ``total_tokens``.
+    The count covers every LLM call the server runs in the execution: the
+    root agent, every sub-agent and agent tool at any depth, and other LLM
+    tasks such as LLM guardrails.
+
+    Alone or joined with ``|``, on any agent of the execution, the server
+    enforces this limit for the whole execution. All agents share
+    it; it is not divided between them. When the count reaches the limit,
+    every running agent loop ends after its current turn, and the execution
+    ends ``COMPLETED`` with ``limitReason`` in its output.
+
+    Joined with ``&``, the server does not enforce it: the termination worker
+    evaluates the whole condition, with the count in
+    ``context["token_usage"]`` (``prompt_tokens``, ``completion_tokens``,
+    ``total_tokens``), and only the loop it is set on stops.
+
+    Limits of this condition:
+
+    - The count can pass the limit by up to one turn of each running loop,
+      and one turn of each sub-agent that starts after the limit is reached.
+      The LLM calls that are running at the limit finish and count, mostly
+      prompt tokens: expect about the number of agents running in parallel
+      times the prompt size of one call. Set the limit that much lower than
+      the budget.
+    - LLM calls made inside workers (for example a ``@tool`` function that
+      calls an LLM API, or a framework agent that runs in a worker) are not
+      counted.
 
     Args:
         max_total_tokens: Maximum total tokens (prompt + completion).
@@ -209,7 +239,7 @@ class TokenUsageTermination(TerminationCondition):
         self.max_completion_tokens = max_completion_tokens
 
     def should_terminate(self, context: Dict[str, Any]) -> TerminationResult:
-        usage = context.get("token_usage", {})
+        usage = context.get(TOKEN_USAGE_KEY, {})
         if not isinstance(usage, dict):
             return TerminationResult(should_terminate=False)
 
@@ -243,6 +273,52 @@ class TokenUsageTermination(TerminationCondition):
         if self.max_completion_tokens is not None:
             parts.append(f"max_completion={self.max_completion_tokens}")
         return f"TokenUsageTermination({', '.join(parts)})"
+
+
+class TimeLimitTermination(TerminationCondition):
+    """Stop when the whole execution has run for a number of seconds.
+
+    The time is the wall-clock time since the earliest task that the root
+    execution still has, and covers every sub-agent and agent tool in it.
+    Parallel sub-agents do not add up. A restart or rerun of the whole
+    execution starts the time again; a rerun from a task or a retry keeps
+    counting, including the time before the retry.
+
+    Alone or joined with ``|``, on any agent of the execution, the server
+    enforces this limit for the whole execution, the same way as
+    :class:`TokenUsageTermination`: every running agent loop ends after its
+    current turn, and the execution ends ``COMPLETED`` with ``limitReason``
+    in its output. The time can pass the limit by up to one turn, so a long
+    LLM call, tool call or sub-agent runs to its end first.
+
+    Joined with ``&``, the server does not enforce it: the termination worker
+    evaluates the whole condition, with the seconds in
+    ``context["elapsed_seconds"]``.
+
+    To end the execution at a fixed time without waiting for the turn, set
+    ``timeout_seconds`` on the agent instead: the execution then ends
+    ``TIMED_OUT`` with no final answer.
+
+    Args:
+        max_seconds: The time limit in seconds.
+    """
+
+    def __init__(self, max_seconds: int) -> None:
+        if max_seconds <= 0:
+            raise ValueError("max_seconds must be greater than 0")
+        self.max_seconds = max_seconds
+
+    def should_terminate(self, context: Dict[str, Any]) -> TerminationResult:
+        elapsed = context.get(ELAPSED_SECONDS_KEY)
+        if not isinstance(elapsed, (int, float)) or elapsed < self.max_seconds:
+            return TerminationResult(should_terminate=False)
+        return TerminationResult(
+            should_terminate=True,
+            reason=f"Elapsed seconds ({int(elapsed)}) >= limit ({self.max_seconds})",
+        )
+
+    def __repr__(self) -> str:
+        return f"TimeLimitTermination(max_seconds={self.max_seconds})"
 
 
 # ── Composite conditions ────────────────────────────────────────────────

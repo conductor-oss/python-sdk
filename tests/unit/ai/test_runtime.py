@@ -585,6 +585,28 @@ class TestHasWorkerTools:
         agent = Agent(name="guarded", model="openai/gpt-4o", guardrails=[guard])
         assert runtime._has_worker_tools(agent) is True
 
+    def test_with_termination(self, runtime):
+        from conductor.ai.agents import MaxMessageTermination, Strategy
+
+        team = Agent(
+            name="team",
+            model="openai/gpt-4o",
+            strategy=Strategy.ROUND_ROBIN,
+            agents=[
+                Agent(name="a", model="openai/gpt-4o"),
+                Agent(name="b", model="openai/gpt-4o"),
+            ],
+            termination=MaxMessageTermination(2),
+        )
+        assert runtime._has_worker_tools(team) is True
+
+    def test_sub_agent_with_termination(self, runtime):
+        from conductor.ai.agents import MaxMessageTermination
+
+        sub = Agent(name="sub", model="openai/gpt-4o", termination=MaxMessageTermination(2))
+        parent = Agent(name="parent", model="openai/gpt-4o", agents=[sub])
+        assert runtime._has_worker_tools(parent) is True
+
     def test_recursive_subagent(self, runtime):
         from conductor.ai.agents.tool import tool
 
@@ -836,6 +858,16 @@ class TestExtractToolCalls:
     def test_non_tool_tasks_ignored(self, runtime):
         task = MagicMock()
         task.task_type = "INLINE"
+        wf_run = MockWorkflowRun(tasks=[task])
+        assert runtime._extract_tool_calls(wf_run) == []
+
+    def test_the_token_check_is_not_a_tool_call(self, runtime):
+        task = MagicMock()
+        task.task_type = "AGENT_TOKEN_CHECK"
+        task.reference_task_name = "agent_loop_token_stop_when__1"
+        task.task_def_name = "agent_loop_token_stop_when"
+        task.input_data = {}
+        task.output_data = {"stop": False}
         wf_run = MockWorkflowRun(tasks=[task])
         assert runtime._extract_tool_calls(wf_run) == []
 
