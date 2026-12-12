@@ -27,6 +27,7 @@ logger = logging.getLogger("conductor.ai.agents.frameworks")
 _FRAMEWORK_DETECTION: Dict[str, str] = {
     "agents": "openai",  # openai-agents package
     "google.adk": "google_adk",  # google-adk package
+    "strands": "strands",  # strands-agents package (Agent, Swarm, Graph)
 }
 
 
@@ -41,6 +42,10 @@ def detect_framework(agent_obj: Any) -> Optional[str]:
     # since skill agents are Agent instances with a _framework marker.
     if hasattr(agent_obj, "_framework") and agent_obj._framework == "skill":
         return "skill"
+    # strands_agent(factory) wrapper: lives in this package, so the module prefix
+    # check below would not see it.
+    if hasattr(agent_obj, "_framework") and agent_obj._framework == "strands":
+        return "strands"
 
     # Native Agent — check for claude-code model first
     from conductor.ai.agents.agent import Agent
@@ -118,6 +123,10 @@ def serialize_agent(agent_obj: Any) -> Tuple[Dict[str, Any], List[WorkerInfo]]:
         return serialize_claude_agent_sdk(agent_obj)
     if framework == "skill":
         return _serialize_skill(agent_obj)
+    if framework == "strands":
+        from conductor.ai.agents.frameworks.strands import serialize_strands
+
+        return serialize_strands(agent_obj)
 
     workers: List[WorkerInfo] = []
     seen: Set[int] = set()  # Prevent infinite recursion on circular refs
