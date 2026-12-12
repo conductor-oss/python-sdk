@@ -308,6 +308,7 @@ _NON_TOOL_TASK_TYPES = frozenset(
         "DECISION",
         "START_WORKFLOW",
         "JSON_JQ_TRANSFORM",
+        "AGENT_TOKEN_CHECK",  # the server's per-turn token check
     }
 )
 
@@ -1753,7 +1754,7 @@ class AgentRuntime:
         )
 
         termination_worker = TerminationEntry(termination_cond)
-        termination_worker.__annotations__ = {"result": str, "iteration": int, "return": object}
+        termination_worker.__annotations__ = dict(TerminationEntry.__call__.__annotations__)
         probe_spawn_safety(termination_worker, task_name, group="system")
         worker_task(
             task_definition_name=task_name,
@@ -2268,6 +2269,12 @@ class AgentRuntime:
             not g.external and not isinstance(g, RegexGuardrail) and not isinstance(g, LLMGuardrail)
             for g in agent.guardrails
         ):
+            return True
+
+        # A termination condition runs in a worker. The server drops that
+        # task when the condition is only token limits; starting workers
+        # then is harmless.
+        if agent.termination is not None:
             return True
 
         # Multi-agent strategies that compile to worker tasks

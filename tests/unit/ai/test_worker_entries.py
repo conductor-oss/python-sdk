@@ -654,3 +654,55 @@ class TestAsyncDetection:
 
     def test_instance_with_sync_call(self):
         assert _is_async_execute_callable(helpers.SyncCallEntry(1)) is False
+
+
+# ── TerminationEntry ────────────────────────────────────────────────────
+
+
+class TestTerminationEntry:
+    def _run(self, cond, **inputs):
+        import asyncio
+
+        return asyncio.run(we.TerminationEntry(cond)(**inputs))
+
+    def test_token_limit_stops_on_the_token_usage_from_the_server(self):
+        from conductor.ai.agents.termination import TokenUsageTermination
+
+        out = self._run(
+            TokenUsageTermination(max_total_tokens=1000),
+            result="",
+            iteration=3,
+            token_usage={"prompt_tokens": 900, "completion_tokens": 150, "total_tokens": 1050},
+        )
+
+        assert out["should_continue"] is False
+        assert "1050" in out["reason"]
+
+    def test_token_limit_continues_under_the_limit(self):
+        from conductor.ai.agents.termination import TokenUsageTermination
+
+        out = self._run(
+            TokenUsageTermination(max_total_tokens=1000),
+            result="",
+            iteration=1,
+            token_usage={"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+        )
+
+        assert out["should_continue"] is True
+
+    def test_time_limit_stops_on_the_elapsed_seconds_from_the_server(self):
+        from conductor.ai.agents.termination import TimeLimitTermination
+
+        out = self._run(
+            TimeLimitTermination(max_seconds=60), result="", iteration=3, elapsed_seconds=61
+        )
+
+        assert out["should_continue"] is False
+        assert "61" in out["reason"]
+
+    def test_without_token_usage_from_an_older_server_the_loop_continues(self):
+        from conductor.ai.agents.termination import TokenUsageTermination
+
+        out = self._run(TokenUsageTermination(max_total_tokens=1000), result="", iteration=1)
+
+        assert out["should_continue"] is True
