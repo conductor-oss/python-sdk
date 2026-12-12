@@ -874,6 +874,18 @@ class PassthroughWorkerEntry:
         self.kwargs = kwargs
         self._worker = None  # per-process memo, dropped on pickle
 
+    @property
+    def credential_names(self):
+        """Credential names this entry injects into the framework call.
+
+        ``AgentRuntime._register_passthrough_worker`` reads this attribute to
+        stamp the names onto the passthrough TaskDef's ``runtimeMetadata``,
+        which is what makes the host deliver the values at poll time. The
+        names travel to the factory as the ``credential_names`` keyword, so
+        expose that keyword here rather than keeping a second copy.
+        """
+        return self.kwargs.get("credential_names")
+
     def __getstate__(self):
         state = self.__dict__.copy()
         state["_worker"] = None
