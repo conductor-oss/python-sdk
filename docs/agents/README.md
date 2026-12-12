@@ -28,7 +28,7 @@ server-side. Replace example model names with a model enabled on that server.
 ## Framework bridges
 
 - [Google ADK](frameworks/google-adk.md), [LangChain](frameworks/langchain.md), and [LangGraph](frameworks/langgraph.md)
-- [OpenAI Agents SDK](frameworks/openai.md) and [Claude Agent SDK](frameworks/claude-agent-sdk.md)
+- [OpenAI Agents SDK](frameworks/openai.md), [Claude Agent SDK](frameworks/claude-agent-sdk.md), and [Strands Agents](frameworks/strands.md)
 
 ## Operate and inspect
 
