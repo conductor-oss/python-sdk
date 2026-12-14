@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `FileClient` and `OrkesClients.get_file_client()`: upload, download, metadata and paged search for Conductor file storage. The client works as a context manager, and its option and result models are immutable. A large upload, from a path or from bytes, goes in parts on S3 and Azure Blob Storage, several parts at a time; to change `multipart_threshold`, `multipart_part_size` or `multipart_concurrency`, construct `OrkesFileClient` directly. Needs a server with file storage enabled; search needs conductor-oss/conductor#1905 (#541)
+
 ## [2.1.0]
 
 ### Added
