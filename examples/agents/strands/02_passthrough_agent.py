@@ -7,7 +7,7 @@ Demonstrates:
 
 Requirements:
     - pip install 'conductor-python[strands]'
-    - AWS credentials for Bedrock where the worker runs (or pass credentials=[...] to run())
+    - AWS credentials for Bedrock where the worker runs
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
 """
 
