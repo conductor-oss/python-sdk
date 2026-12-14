@@ -546,7 +546,9 @@ class TestSuite12TerminationGates:
                 Agent(name="e2e_s12_tl_rr_a", model=model, instructions="Say one short sentence."),
                 Agent(name="e2e_s12_tl_rr_b", model=model, instructions="Say one short sentence."),
             ],
-            termination=MaxMessageTermination(2),
+            # MaxMessage alone reads no usage, so its worker gets none; the
+            # token condition makes the worker read it without a server limit.
+            termination=MaxMessageTermination(2) & TokenUsageTermination(max_total_tokens=1),
         )
         result = runtime.run(team, "Talk about the sea.", timeout=TIMEOUT)
         diag = _run_diagnostic(result)
@@ -573,7 +575,7 @@ class TestSuite12TerminationGates:
             instructions=COUNTING_INSTRUCTIONS,
             tools=[echo_tool],
             agents=[Agent(name="e2e_s12_tl_hybrid_helper", model=model, instructions="Help.")],
-            termination=MaxMessageTermination(2),
+            termination=MaxMessageTermination(2) & TokenUsageTermination(max_total_tokens=1),
         )
         result = runtime.run(agent, "Count from 1 to 100.", timeout=TIMEOUT)
         diag = _run_diagnostic(result)
