@@ -27,7 +27,6 @@ logger = logging.getLogger("conductor.ai.agents.frameworks")
 _FRAMEWORK_DETECTION: Dict[str, str] = {
     "agents": "openai",  # openai-agents package
     "google.adk": "google_adk",  # google-adk package
-    "strands": "strands",  # strands-agents package (Agent, Swarm, Graph)
 }
 
 
@@ -42,9 +41,11 @@ def detect_framework(agent_obj: Any) -> Optional[str]:
     # since skill agents are Agent instances with a _framework marker.
     if hasattr(agent_obj, "_framework") and agent_obj._framework == "skill":
         return "skill"
-    # strands_agent(factory) wrapper: lives in this package, so the module prefix
-    # check below would not see it.
-    if hasattr(agent_obj, "_framework") and agent_obj._framework == "strands":
+    # Strands: the strands_agent(factory) wrapper, or any class from the strands
+    # package, including a user's Agent subclass.
+    if getattr(agent_obj, "_framework", None) == "strands" or any(
+        cls.__module__.startswith("strands.") for cls in type(agent_obj).__mro__
+    ):
         return "strands"
 
     # Native Agent — check for claude-code model first
