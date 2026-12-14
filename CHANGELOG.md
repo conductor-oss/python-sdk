@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Strands Agents support (`strands` extra, conductor-oss/conductor#1897). A plain, named `strands.Agent` is orchestrated on the server with its `@tool` functions as workers; anything else runs unchanged in a worker via `strands_agent(build_agent)`
+
 ## [2.1.0]
 
 ### Added

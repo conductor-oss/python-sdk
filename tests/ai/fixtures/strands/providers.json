@@ -1,0 +1,10 @@
+[
+  {"class": "BedrockModel", "provider": "bedrock", "languages": ["python", "typescript"]},
+  {"class": "AnthropicModel", "provider": "anthropic", "languages": ["python", "typescript"]},
+  {"class": "OpenAIModel", "provider": "openai", "languages": ["python", "typescript"]},
+  {"class": "GeminiModel", "provider": "google_gemini", "languages": ["python"]},
+  {"class": "GoogleModel", "provider": "google_gemini", "languages": ["typescript"]},
+  {"class": "LiteLLMModel", "provider": "litellm", "languages": ["python"]},
+  {"class": "OllamaModel", "provider": "ollama", "languages": ["python"]},
+  {"class": "MistralModel", "provider": "mistral", "languages": ["python"]}
+]

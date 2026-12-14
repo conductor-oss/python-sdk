@@ -3477,6 +3477,21 @@ class AgentRuntime:
                 auth_secret,
                 credential_names=credentials,
             )
+        elif framework == "strands":
+            # The payload is the user's module-level factory, which pickles by
+            # reference; the worker builds a fresh agent from it for every task.
+            # serialize_strands only returns a passthrough for strands_agent(...),
+            # so agent_obj is always a StrandsAgentFactory here.
+            return PassthroughWorkerEntry(
+                "conductor.ai.agents.frameworks.strands",
+                "make_strands_worker",
+                agent_obj.factory,
+                name,
+                server_url,
+                auth_key,
+                auth_secret,
+                credential_names=credentials,
+            )
         elif framework == "claude_agent_sdk":
             from conductor.ai.agents.agent import Agent as AgentClass
             from conductor.ai.agents.frameworks.claude_agent_sdk import (
