@@ -387,6 +387,7 @@ class AgentConfigSerializer:
             MaxMessageTermination,
             StopMessageTermination,
             TextMentionTermination,
+            TimeLimitTermination,
             TokenUsageTermination,
             _AndTermination,
             _OrTermination,
@@ -417,6 +418,8 @@ class AgentConfigSerializer:
             if condition.max_completion_tokens is not None:
                 result["maxCompletionTokens"] = condition.max_completion_tokens
             return result
+        elif isinstance(condition, TimeLimitTermination):
+            return {"type": "time_limit", "maxSeconds": condition.max_seconds}
         elif isinstance(condition, _AndTermination):
             return {
                 "type": "and",
