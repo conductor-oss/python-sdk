@@ -68,6 +68,17 @@ See: `task_context_example.py`, `worker_example.py`
 
 ---
 
+### File Storage
+
+Pass files between tasks as `conductor://file/<id>` handles. Needs a server with `conductor.file-storage.enabled=true`. See [file_storage/](file_storage/).
+
+| File | Description | Run |
+|------|-------------|-----|
+| **file_storage/media_transcoder.py** | Workers upload, download and hand off files across a fork | `python examples/file_storage/media_transcoder.py` |
+| **file_storage/file_client_usage.py** | Every `FileClient` call in a small function | `python examples/file_storage/file_client_usage.py` |
+
+---
+
 ### AI/LLM Workflows
 
 See [agentic_workflows/](agentic_workflows/) for the full set of AI agent examples.
