@@ -1,5 +1,7 @@
 # Python SDK Docker Harness
 
+This is the SDK's Docker test harness. It is not the agent harness, `agent_harness()` in `conductor.ai.agents.harness`.
+
 Two Docker targets built from the root `Dockerfile`: an **SDK build** and a **long-running worker harness**.
 
 ## Worker Harness

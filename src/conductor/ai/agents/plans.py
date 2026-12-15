@@ -28,7 +28,7 @@ Example::
         ],
     )
 
-The ``Plan`` object is consumed by ``runtime.run(harness, plan=plan)`` —
+The ``Plan`` object is consumed by ``runtime.run(agent, plan=plan)`` —
 the SDK serialises it to the same JSON the LLM planner would have emitted.
 
 The schema mirrors what the server appends to the planner prompt at compile
@@ -217,7 +217,7 @@ class Op:
     arg construction to a per-op LLM call at run time.
 
     Attributes:
-        tool: Tool name. Must be in the harness's ``tools`` list.
+        tool: Tool name. Must be in the agent's ``tools`` list.
         args: Literal arg map for a deterministic call.
         generate: LLM-generated args (mutually exclusive with ``args``).
     """
@@ -281,7 +281,7 @@ class Validation:
     ``on_success`` when every validation passes, else to ``on_failure``.
 
     Attributes:
-        tool: Tool name. Must be in the harness's ``tools``.
+        tool: Tool name. Must be in the agent's ``tools``.
         args: Literal arg map for the validator call.
         success_condition: Optional JS expression evaluated against the
             tool's output (``$`` is the parsed output map). Returns truthy
@@ -324,7 +324,7 @@ class Action:
 class Plan:
     """A compiled plan ready for ``Strategy.PLAN_EXECUTE`` execution.
 
-    Construct directly in Python or pass to ``runtime.run(harness,
+    Construct directly in Python or pass to ``runtime.run(agent,
     plan=...)`` to skip the planner LLM and run a fully deterministic
     pipeline.
 
@@ -375,7 +375,7 @@ def plan_execute(
     fallback_max_turns: Optional[int] = None,
     planner_context: Optional[List[Union[str, "Context"]]] = None,
 ) -> Any:
-    """Construct a ``Strategy.PLAN_EXECUTE`` harness in one call.
+    """Construct a ``Strategy.PLAN_EXECUTE`` agent in one call.
 
     Wraps the boilerplate of building a planner sub-agent, an optional
     fallback sub-agent, and the parent coordinator. All ``Agent`` defaults
@@ -384,11 +384,11 @@ def plan_execute(
     use Agent's defaults.
 
     Pass ``planner_instructions=""`` (or omit) when you intend to inject a
-    static plan via ``runtime.run(harness, plan=...)``; the planner LLM
+    static plan via ``runtime.run(agent, plan=...)``; the planner LLM
     will still run but its output is discarded by PAC's extract_json.
 
     Args:
-        name: Harness name. Sub-agents are auto-named ``<name>_planner``
+        name: Agent name. Sub-agents are auto-named ``<name>_planner``
             and ``<name>_fallback``.
         tools: Canonical plan-executable tool set. PAC validates every
             ``op.tool`` against this list and propagates each tool's
@@ -397,7 +397,7 @@ def plan_execute(
             server auto-appends a ``## Available tools`` block and a
             ``## Plan schema`` block; you don't need to repeat them.
         fallback_instructions: When non-empty, builds a fallback agent with
-            the same ``tools`` set. Omit to leave the harness without a
+            the same ``tools`` set. Omit to leave the agent without a
             fallback (failures TERMINATE).
         model: LLM model string. When omitted, Agent's default applies.
         fallback_max_turns: Per-execution turn cap for the fallback agent
@@ -431,19 +431,19 @@ def plan_execute(
             fb_kwargs["model"] = model
         fallback = Agent(**fb_kwargs)
 
-    harness_kwargs: Dict[str, Any] = {
+    agent_kwargs: Dict[str, Any] = {
         "name": name,
         "strategy": Strategy.PLAN_EXECUTE,
         "planner": planner,
         "tools": tools,
     }
     if fallback is not None:
-        harness_kwargs["fallback"] = fallback
+        agent_kwargs["fallback"] = fallback
     if model is not None:
-        harness_kwargs["model"] = model
+        agent_kwargs["model"] = model
     if fallback_max_turns is not None:
-        harness_kwargs["fallback_max_turns"] = fallback_max_turns
+        agent_kwargs["fallback_max_turns"] = fallback_max_turns
     if planner_context is not None:
-        harness_kwargs["planner_context"] = planner_context
+        agent_kwargs["planner_context"] = planner_context
 
-    return Agent(**harness_kwargs)
+    return Agent(**agent_kwargs)

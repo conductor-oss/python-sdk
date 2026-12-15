@@ -2722,7 +2722,7 @@ class AgentRuntime:
                 **kwargs,
             )
 
-        # Static plan for Strategy.PLAN_EXECUTE harness — the SDK forwards
+        # Static plan for a Strategy.PLAN_EXECUTE agent — the SDK forwards
         # the user-supplied Plan/dict into `workflow.input.static_plan`,
         # which the server's extract_json picks up as the Case-0 source
         # (wins over the planner LLM's output). See plan-execute.md.
