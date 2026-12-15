@@ -30,6 +30,8 @@ pytestmark = [
     pytest.mark.e2e,
 ]
 
+ANTHROPIC_MODEL = os.environ.get("CONDUCTOR_AGENT_ANTHROPIC_MODEL", "anthropic/claude-sonnet-4-6")
+
 TIMEOUT = 300  # 5 min per run — CI runners are slower
 
 
@@ -321,11 +323,11 @@ class TestSuite9Handoffs:
         with pytest.raises(ValueError, match="router"):
             Agent(
                 name="e2e_s9_router_no_arg",
-                model="anthropic/claude-sonnet-4-6",
+                model=ANTHROPIC_MODEL,
                 instructions="This should fail.",
                 agents=[
                     Agent(
-                        name="dummy", model="anthropic/claude-sonnet-4-6", instructions="X."
+                        name="dummy", model=ANTHROPIC_MODEL, instructions="X."
                     )
                 ],
                 strategy=Strategy.ROUTER,

@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Dict
 
+from conductor.ai.agents.tool import ToolDef
+
 if TYPE_CHECKING:
     from conductor.ai.agents.agent import Agent
 
@@ -385,6 +387,7 @@ class AgentConfigSerializer:
             MaxMessageTermination,
             StopMessageTermination,
             TextMentionTermination,
+            TimeLimitTermination,
             TokenUsageTermination,
             _AndTermination,
             _OrTermination,
@@ -415,6 +418,8 @@ class AgentConfigSerializer:
             if condition.max_completion_tokens is not None:
                 result["maxCompletionTokens"] = condition.max_completion_tokens
             return result
+        elif isinstance(condition, TimeLimitTermination):
+            return {"type": "time_limit", "maxSeconds": condition.max_seconds}
         elif isinstance(condition, _AndTermination):
             return {
                 "type": "and",
@@ -455,8 +460,22 @@ class AgentConfigSerializer:
     def _serialize_router(self, agent: "Agent") -> Any:
         """Serialize a router to either an AgentConfig or a WorkerRef."""
         from conductor.ai.agents.agent import Agent as AgentClass
-
         router = agent.router
+        if isinstance(router, ToolDef):
+            if router.tool_type != "decision":
+                raise ValueError("Only a decision ToolDef can be used as a router")
+            config = router.config
+            if not config.get("model"):
+                raise ValueError("Decision router tool config requires 'model'")
+            if not config.get("questions"):
+                raise ValueError("Decision router tool config requires 'questions'")
+            return {
+                "name": router.name,
+                "kind": "decision",
+                "model": config["model"],
+                "questions": config["questions"],
+                **({"provider": config["provider"]} if config.get("provider") is not None else {}),
+            }
         if isinstance(router, AgentClass) or (hasattr(router, "model") and router.model):
             return self._serialize_agent(router)
         elif callable(router):
