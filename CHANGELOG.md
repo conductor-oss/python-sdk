@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An agent with a termination condition and no worker tools (for example a round-robin team with `MaxMessageTermination`) started no workers, so its termination task was never polled and the execution ran until it timed out
 - The termination worker gets the server's `token_usage` input, so `TokenUsageTermination` can fire
+- Each task is converted once when a workflow is built. Before, every level of `DoWhileTask`, `LoopTask` or `SwitchTask` nesting doubled the calls to `to_workflow_task()`, so a task ten loops deep was converted 1024 times
+- `cache_key` and `cache_ttl_second` passed to a task's constructor set its cache config. Before, they were ignored and only `.cache()` worked
+- `input_parameters` given as an object is stored as a copy of its `__dict__`. Before, the object itself was stored
 
 ## [2.1.0]
 

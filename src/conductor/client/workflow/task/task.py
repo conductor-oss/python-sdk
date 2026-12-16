@@ -17,7 +17,7 @@ def get_task_interface_list_as_workflow_task_list(*tasks: Self) -> List[Workflow
             # to_workflow_task() returned a list. E.g.: DynamicFork.to_workflow_task() returns the DynamicFork and the Join task.
             converted_tasks.extend(wf_task)
         else:
-            converted_tasks.append(task.to_workflow_task())
+            converted_tasks.append(wf_task)
     return converted_tasks
 
 
@@ -32,7 +32,6 @@ class TaskInterface():
                  cache_key: Optional[str] = None,
                  cache_ttl_second: int = 0) -> Self:
         self._name = task_name or task_reference_name
-        self._cache_ttl_second = 0
         self.task_reference_name = task_reference_name
         self.task_type = task_type
         self.task_name = task_name if task_name is not None else task_type.value
@@ -95,6 +94,22 @@ class TaskInterface():
         self._cache_ttl_second = cache_ttl_second
 
     @property
+    def cache_key(self) -> Optional[str]:
+        return self._cache_key
+
+    @cache_key.setter
+    def cache_key(self, cache_key: Optional[str]) -> None:
+        self._cache_key = cache_key
+
+    @property
+    def cache_ttl_second(self) -> int:
+        return self._cache_ttl_second
+
+    @cache_ttl_second.setter
+    def cache_ttl_second(self, cache_ttl_second: int) -> None:
+        self._cache_ttl_second = cache_ttl_second or 0
+
+    @property
     def description(self) -> str:
         return self._description
 
@@ -125,9 +140,10 @@ class TaskInterface():
             return
         if not isinstance(input_parameters, dict):
             try:
-                self._input_parameters = input_parameters.__dict__
+                self._input_parameters = deepcopy(input_parameters.__dict__)
             except AttributeError as err:
                 raise ValueError(f"Invalid type: {type(input_parameters)}") from err
+            return
 
         self._input_parameters = deepcopy(input_parameters)
 
