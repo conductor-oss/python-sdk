@@ -7,8 +7,12 @@ name: Agent E2E
 # a live server with `pytest tests/integration/ai`.
 #
 # These tests call real LLMs via the OPENAI_API_KEY / ANTHROPIC_API_KEY
-# repo secrets. Fork PRs cannot see repo secrets, so for them the run
-# fails at the silently-empty guard rather than passing vacuously.
+# repo secrets. Fork PRs cannot see repo secrets, so the job skips them.
+# To run the suites on a fork PR, read its diff first (the PR's code runs
+# with the keys), then push it to a branch here and dispatch this workflow:
+#   git fetch origin pull/<N>/head:pr-<N> && git push origin pr-<N>
+#   gh workflow run agent-e2e.yml --ref pr-<N>
+# Delete the branch afterwards; the run and its logs stay.
 
 on: [pull_request, workflow_dispatch]
 
@@ -27,6 +31,9 @@ env:
 
 jobs:
   agent-e2e:
+    # Fork PRs get no secrets, so the LLM provider check fails with HTTP 401
+    # and the PR shows a red check that says nothing about its code. Skip.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
