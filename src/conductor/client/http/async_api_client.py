@@ -58,7 +58,9 @@ class AsyncApiClient(object):
             configuration = Configuration()
         self.configuration = configuration
 
-        self.async_rest_client = async_rest.AsyncRESTClientObject()
+        self.async_rest_client = async_rest.AsyncRESTClientObject(
+            connection=configuration.async_http_connection
+        )
 
         self.default_headers = self.__get_default_headers(
             header_name, header_value

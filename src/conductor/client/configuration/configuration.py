@@ -101,6 +101,9 @@ class Configuration:
         # Provide an alterative to requests.Session() for HTTP connection.
         self.http_connection = None
 
+        # Provide a custom httpx.AsyncClient for async HTTP connections.
+        self.async_http_connection = None
+
         # Global default for schema registration (None = defer to per-worker config)
         if register_schema is not None:
             self.register_schema = register_schema

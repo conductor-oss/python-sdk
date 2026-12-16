@@ -63,6 +63,32 @@ class TestAsyncRESTClientObject(unittest.TestCase):
         self.assertTrue(client._http2_enabled)        # still HTTP/2
         self.assertFalse(client._http2_downgraded)
 
+    def test_external_connection_is_used_and_not_owned(self):
+        """Passing a custom httpx.AsyncClient (e.g. via
+        Configuration.async_http_connection) should be used as-is instead of
+        building a default client."""
+        external = _mock_async_client()
+        external.request.return_value = _ok_response()
+
+        client = async_rest.AsyncRESTClientObject(connection=external)
+        self.assertIs(client.connection, external)
+        self.assertFalse(client._owns_connection)
+
+        result = asyncio.run(client.request("GET", "http://example"))
+
+        self.assertEqual(result.status, 200)
+        self.assertTrue(external.request.called)
+
+    def test_close_does_not_close_externally_provided_connection(self):
+        """close() must not tear down a connection we don't own, since the
+        caller is responsible for its lifecycle."""
+        external = _mock_async_client()
+
+        client = async_rest.AsyncRESTClientObject(connection=external)
+        asyncio.run(client.close())
+
+        self.assertFalse(external.aclose.called)
+
 
 if __name__ == "__main__":
     unittest.main()
