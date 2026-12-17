@@ -38,7 +38,9 @@ from conductor.ai.agents.result import (
     FinishReason,
     TokenUsage,
 )
+from conductor.ai.agents.tool import WORKFLOW_NAME_KEY
 from conductor.client.agent_client import SSEUnavailableError
+from conductor.client.http.rest import ApiException
 
 logger = logging.getLogger("conductor.ai.agents.runtime")
 
@@ -309,6 +311,9 @@ _NON_TOOL_TASK_TYPES = frozenset(
         "START_WORKFLOW",
         "JSON_JQ_TRANSFORM",
         "AGENT_TOKEN_CHECK",  # the server's per-turn token check
+        # The workflow tool end-of-run check and the wait after the loop.
+        "AGENT_WORKFLOW_END_CHECK",
+        "AGENT_WORKFLOW_END_WAIT",
     }
 )
 
@@ -419,11 +424,24 @@ def _tool_name(task: Any) -> str:
     return str(getattr(task, "task_type", "") or "")
 
 
+# A workflow tool call task: the LLM's arguments are under workflowInput, next to
+# the call settings (workflow name, version, sync wait, retries).
+_WORKFLOW_TOOL_TASK_TYPE = "AGENT_WORKFLOW_TOOL"
+_WORKFLOW_INPUT_KEY = "workflowInput"
+
+
 def _tool_args(task: Any) -> Dict[str, Any]:
-    """A tool task's input with Conductor's own injected keys removed."""
+    """A tool task's input with Conductor's own injected keys removed.
+
+    For a workflow tool call, only the LLM's arguments, not the call settings.
+    """
     input_data = getattr(task, "input_data", None) or {}
     if not isinstance(input_data, dict):
         return {}
+    task_type = str(getattr(task, "task_type", "") or "").upper()
+    workflow_input = input_data.get(_WORKFLOW_INPUT_KEY)
+    if task_type == _WORKFLOW_TOOL_TASK_TYPE and isinstance(workflow_input, dict):
+        return dict(workflow_input)
     return {k: v for k, v in input_data.items() if k not in INTERNAL_ARG_KEYS}
 
 
@@ -804,7 +822,7 @@ class AgentRuntime:
                     )
                     # Save for later registration with domain (run_id not known yet)
                     skills_to_register.append(nested)
-                    td.config["workflowName"] = workflow_name
+                    td.config[WORKFLOW_NAME_KEY] = workflow_name
                     td.config["workerNames"] = [sw.name for sw in create_skill_workers(nested)]
                     td.config.pop("agent", None)
 
@@ -2899,7 +2917,10 @@ class AgentRuntime:
                 execution_id=execution_id, runtime=self, correlation_id=correlation_id
             )
             agent_stream = AgentStream(
-                handle=handle, event_iterator=self._stream_workflow(execution_id)
+                handle=handle,
+                event_iterator=self._stream_workflow(execution_id),
+                token_fetcher=self._extract_token_usage,
+                tool_calls_fetcher=self._fetch_tool_calls,
             )
             for event in agent_stream:
                 on_event(event)
@@ -3906,6 +3927,7 @@ class AgentRuntime:
                 handle=handle,
                 event_iterator=event_iter,
                 token_fetcher=self._extract_token_usage,
+                tool_calls_fetcher=self._fetch_tool_calls,
             )
 
         if agent is None or prompt is None:
@@ -3919,6 +3941,7 @@ class AgentRuntime:
             handle=handle,
             event_iterator=event_iter,
             token_fetcher=self._extract_token_usage,
+            tool_calls_fetcher=self._fetch_tool_calls,
         )
 
     def _stream_workflow(self, execution_id: str) -> Iterator[AgentEvent]:
@@ -5295,6 +5318,27 @@ class AgentRuntime:
             logger.debug("Could not fetch execution details for %s: %s", execution_id, exc)
             return [], []
         return self._extract_tool_calls(wf), self._extract_events(wf, execution_id)
+
+    def _fetch_tool_calls(self, execution_id: str) -> Optional[List[Dict[str, Any]]]:
+        """Tool calls read from the execution, as ``run()`` reports them.
+
+        A streamed result uses this instead of the stream events: the server
+        sends no tool events for tools that run as async system tasks (HTTP,
+        MCP, workflow tools). Returns ``None`` when the execution cannot be read.
+        """
+        if not execution_id:
+            return None
+        try:
+            wf = self._workflow_client.get_workflow(execution_id, include_tasks=True)
+        except ApiException as exc:
+            logger.warning(
+                "Could not read execution %s; the result has only the streamed tool calls: %s",
+                execution_id,
+                exc,
+                exc_info=True,
+            )
+            return None
+        return self._extract_tool_calls(wf)
 
     def _fetch_agent_workflow(self, execution_id: str) -> Optional[dict]:
         """Fetch an execution with its full task list from GET /api/agent/execution/{id}."""

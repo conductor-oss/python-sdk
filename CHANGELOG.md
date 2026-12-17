@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `workflow_tool(name, version=None, ...)` uses a workflow already registered on the server as an agent tool. The server takes the tool's description and input schema from the workflow definition, pins the version when the agent is compiled, and adds `get_workflow_status`, `wait_for_workflow`, `cancel_workflow` and `retry_workflow`. A call waits up to `sync_wait_seconds`, then returns a handle. The agent waits for the workflows it started before it ends, and a failed workflow is retried from the failed task (`retry_count`, default 2). When the SDK reads an execution, a workflow tool call's arguments are the LLM's arguments only. Needs a server with workflow tools. See [tools](docs/agents/concepts/tools.md#use-a-registered-workflow-as-a-tool)
 - `FileClient` and `OrkesClients.get_file_client()`: upload, download, metadata and paged search for Conductor file storage. The client works as a context manager, and its option and result models are immutable. A large upload, from a path or from bytes, goes in parts on S3 and Azure Blob Storage, several parts at a time; to change `multipart_threshold`, `multipart_part_size` or `multipart_concurrency`, construct `OrkesFileClient` directly. Needs a server with file storage enabled; search needs conductor-oss/conductor#1905 (#541)
 - `TimeLimitTermination(max_seconds=...)` limits how long the whole execution runs, counted from the earliest task the root execution still has, so a restart or rerun of the whole execution starts the time again. The server enforces it like a token limit: every running agent loop ends after its current turn, and the execution ends `COMPLETED` with `limitReason` in its output. Needs a server with execution time limits. See [termination conditions](docs/agents/concepts/termination.md#time-limits)
 
@@ -20,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An agent with a termination condition and no worker tools (for example a round-robin team with `MaxMessageTermination`) started no workers, so its termination task was never polled and the execution ran until it timed out
 - The termination worker gets the server's `token_usage` input, so `TokenUsageTermination` can fire
+- The result of `stream()` has every tool call. It reads them from the execution, as `run()` does. Before, it built them from the stream events, which have no events for HTTP, MCP and workflow tools, and an extra `FORK` entry for each tool turn
+- The results of `handle.stream()` and of `run()` by name with `on_event` have `token_usage`, as the other `stream()` paths do
 
 ## [2.1.0]
 

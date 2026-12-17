@@ -1,5 +1,7 @@
 """Unit tests for result types."""
 
+import asyncio
+import threading
 from unittest.mock import MagicMock
 
 from conductor.ai.agents.result import (
@@ -7,6 +9,8 @@ from conductor.ai.agents.result import (
     AgentHandle,
     AgentResult,
     AgentStatus,
+    AgentStream,
+    AsyncAgentStream,
     EventType,
     FinishReason,
     Status,
@@ -426,6 +430,92 @@ class TestBuildResultFromEvents:
         assert result.status == Status.FAILED
         assert result.finish_reason == FinishReason.GUARDRAIL
         assert result.error == "PII detected"
+
+
+class TestStreamedResultToolCalls:
+    """A streamed result reads its tool calls from the execution, like run()."""
+
+    FROM_EXECUTION = [
+        {"name": "server_health", "args": {}, "result": {"healthy": True}},
+        {"name": "start_server", "args": {"region": "us-east-1"}, "result": {"status": "RUNNING"}},
+    ]
+
+    @staticmethod
+    def _events():
+        # What the stream carries today: a FORK pair, and no events for the
+        # async HTTP and workflow tool calls.
+        return [
+            AgentEvent(type=EventType.TOOL_CALL, tool_name="FORK"),
+            AgentEvent(type=EventType.TOOL_RESULT, tool_name="FORK", result={}),
+            AgentEvent(type=EventType.DONE, output="done"),
+        ]
+
+    def _handle(self, fetch):
+        runtime = MagicMock()
+        runtime._fetch_tool_calls = fetch
+        return AgentHandle(execution_id="wf-1", runtime=runtime)
+
+    def test_stream_result_uses_the_execution_tool_calls(self):
+        fetch = MagicMock(return_value=self.FROM_EXECUTION)
+        stream = AgentStream(
+            handle=self._handle(None),
+            event_iterator=iter(self._events()),
+            tool_calls_fetcher=fetch,
+        )
+
+        result = stream.get_result()
+
+        assert result.tool_calls == self.FROM_EXECUTION
+        fetch.assert_called_once_with("wf-1")
+
+    def test_handle_stream_passes_the_runtime_fetchers(self):
+        fetch = MagicMock(return_value=self.FROM_EXECUTION)
+        handle = self._handle(fetch)
+        handle._runtime._stream_workflow.return_value = iter(self._events())
+        usage = TokenUsage(prompt_tokens=3, completion_tokens=2, total_tokens=5)
+        handle._runtime._extract_token_usage.return_value = usage
+
+        result = handle.stream().get_result()
+
+        assert result.tool_calls == self.FROM_EXECUTION
+        assert result.token_usage == usage
+
+    def test_async_stream_reads_the_tool_calls_off_the_event_loop(self):
+        threads = []
+
+        def fetch(execution_id):
+            threads.append(threading.get_ident())
+            return self.FROM_EXECUTION
+
+        async def stream_events(_execution_id):
+            for event in self._events():
+                yield event
+
+        handle = self._handle(fetch)
+        runtime = handle._runtime
+        runtime._stream_workflow_async = stream_events
+        runtime._extract_token_usage = MagicMock(return_value=None)
+
+        async def drain():
+            return await AsyncAgentStream(handle=handle, runtime=runtime).get_result()
+
+        result = asyncio.run(drain())
+
+        assert result.tool_calls == self.FROM_EXECUTION
+        assert threads and threads[0] != threading.get_ident()
+
+    def test_falls_back_to_the_events_when_the_execution_cannot_be_read(self):
+        # The fetcher returns None when the read fails.
+        result = _build_result_from_events(
+            self._events(), self._handle(None), tool_calls_fetcher=MagicMock(return_value=None)
+        )
+
+        assert result.tool_calls == [{"name": "FORK", "args": None, "result": {}}]
+
+    def test_without_a_fetcher_the_events_are_used(self):
+        result = _build_result_from_events(self._events(), self._handle(None))
+
+        assert result.tool_calls == [{"name": "FORK", "args": None, "result": {}}]
 
 
 class TestOutputNormalization:

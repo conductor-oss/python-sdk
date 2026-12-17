@@ -486,6 +486,22 @@ def _validate_tool_execution(result, step_name):
         )
 
 
+def _validate_result_tool_calls(result, step_name):
+    """Validate that the result reports the 3 test tool calls with their output."""
+    for name in TEST_TOOL_NAMES:
+        calls = [c for c in result.tool_calls if c.get("name") == name]
+        assert calls, (
+            f"[{step_name}] Tool '{name}' not in result.tool_calls.\n"
+            f"  tool_calls={result.tool_calls}"
+        )
+        expected = TEST_TOOL_EXPECTED[name]
+        assert any(expected in str(c.get("result")) for c in calls), (
+            f"[{step_name}] Tool '{name}' result does not contain "
+            f"expected value '{expected}'.\n"
+            f"  calls={calls}"
+        )
+
+
 # ── Test ─────────────────────────────────────────────────────────────────
 
 
@@ -545,6 +561,15 @@ class TestSuite5HttpTools:
             agent = _make_agent(model, HTTP_BASE_URL)
             result = runtime.run(agent, PROMPT_USE_3_TOOLS, timeout=TIMEOUT)
             _validate_tool_execution(result, "Phase 1: Unauthenticated execution")
+
+            # The server sends no tool events for HTTP tools, so a streamed
+            # result must read its tool calls from the execution.
+            stream = runtime.stream(agent, PROMPT_USE_3_TOOLS)
+            for _ in stream:
+                pass
+            streamed = stream.get_result()
+            _validate_tool_execution(streamed, "Phase 1: Streamed execution")
+            _validate_result_tool_calls(streamed, "Phase 1: Streamed execution")
 
             # ── Phase 2: Authenticated ────────────────────────────────
 

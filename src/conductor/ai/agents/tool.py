@@ -1089,6 +1089,21 @@ def human_tool(
 
 # ── Agent-as-tool ──────────────────────────────────────────────────────
 
+# Config keys the server reads from agent and workflow tools.
+WORKFLOW_NAME_KEY = "workflowName"
+RETRY_COUNT_KEY = "retryCount"
+RETRY_DELAY_SECONDS_KEY = "retryDelaySeconds"
+
+
+def _put_retry(
+    config: Dict[str, Any], retry_count: Optional[int], retry_delay_seconds: Optional[int]
+) -> None:
+    """Add the retry settings that are set to a tool's config."""
+    if retry_count is not None:
+        config[RETRY_COUNT_KEY] = retry_count
+    if retry_delay_seconds is not None:
+        config[RETRY_DELAY_SECONDS_KEY] = retry_delay_seconds
+
 
 def agent_tool(
     agent: Any,
@@ -1129,10 +1144,7 @@ def agent_tool(
     """
     agent_name = getattr(agent, "name", str(agent))
     config: dict = {"agent": agent}
-    if retry_count is not None:
-        config["retryCount"] = retry_count
-    if retry_delay_seconds is not None:
-        config["retryDelaySeconds"] = retry_delay_seconds
+    _put_retry(config, retry_count, retry_delay_seconds)
     if optional is not None:
         config["optional"] = optional
     return ToolDef(
@@ -1149,6 +1161,103 @@ def agent_tool(
             "required": ["request"],
         },
         tool_type="agent_tool",
+        config=config,
+    )
+
+
+# ── Workflow-as-tool ───────────────────────────────────────────────────
+
+WORKFLOW_TOOL_TYPE = "workflow"
+VERSION_KEY = "version"
+SYNC_WAIT_SECONDS_KEY = "syncWaitSeconds"
+
+
+def workflow_tool(
+    name: str,
+    version: Optional[int] = None,
+    *,
+    tool_name: Optional[str] = None,
+    description: Optional[str] = None,
+    sync_wait_seconds: Optional[int] = None,
+    retry_count: Optional[int] = None,
+    retry_delay_seconds: Optional[int] = None,
+) -> ToolDef:
+    """Use a workflow already registered on the server as a tool.
+
+    The server takes the tool's description and input schema from the
+    workflow definition, unless this call sets a description. It pins the
+    version when the agent is compiled, and fails the agent before it runs
+    if the workflow does not exist.
+
+    A call starts the workflow and waits up to *sync_wait_seconds*. If the
+    workflow ends in that time, the LLM gets its result. Otherwise the LLM
+    gets a handle with the ``workflowId`` and can use the companion tools
+    the server adds for it: ``get_workflow_status``, ``wait_for_workflow``,
+    ``cancel_workflow`` and ``retry_workflow``. The agent does not end while
+    a workflow it started is still running.
+
+    No worker process is needed. The started workflow is not a sub-workflow
+    of the agent.
+
+    Args:
+        name: Name of the registered workflow.
+        version: Workflow version. Defaults to the latest version when the
+            agent is compiled.
+        tool_name: Name the LLM sees. Defaults to the workflow name.
+        description: Description the LLM sees. Defaults to the workflow
+            definition's description.
+        sync_wait_seconds: Seconds a call waits for the workflow to end
+            before it returns a handle (server default 10). ``0`` returns
+            a handle at once.
+        retry_count: Automatic retries of a failed or timed-out workflow,
+            from the failed task (server default 2). ``0`` turns them off.
+        retry_delay_seconds: Seconds before the first automatic retry, with
+            linear backoff (server default 2).
+
+    Returns:
+        A :class:`ToolDef` with ``tool_type="workflow"``.
+
+    Example::
+
+        sre = Agent(
+            name="sre",
+            model="openai/gpt-4o",
+            tools=[workflow_tool("start_server", sync_wait_seconds=0)],
+            instructions="Start servers with start_server and wait for them.",
+        )
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("workflow_tool needs the name of a registered workflow")
+    if tool_name is not None and (not isinstance(tool_name, str) or not tool_name.strip()):
+        raise ValueError(f"workflow_tool tool_name must be a non-blank string, got {tool_name!r}")
+    # (argument, value, lowest allowed value)
+    for arg, value, lowest in (
+        ("version", version, 1),
+        ("sync_wait_seconds", sync_wait_seconds, 0),
+        ("retry_count", retry_count, 0),
+        ("retry_delay_seconds", retry_delay_seconds, 0),
+    ):
+        if value is None:
+            continue
+        # bool is an int in Python; True would be sent as 1.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"workflow_tool {arg} must be an int, got {value!r}")
+        if value < lowest:
+            raise ValueError(f"workflow_tool {arg} must be at least {lowest}, got {value}")
+
+    config: Dict[str, Any] = {WORKFLOW_NAME_KEY: name}
+    if version is not None:
+        config[VERSION_KEY] = version
+    if sync_wait_seconds is not None:
+        config[SYNC_WAIT_SECONDS_KEY] = sync_wait_seconds
+    _put_retry(config, retry_count, retry_delay_seconds)
+    # An empty description and input schema tell the server to fill them
+    # from the workflow definition.
+    return ToolDef(
+        name=tool_name if tool_name is not None else name,
+        description=description or "",
+        input_schema={},
+        tool_type=WORKFLOW_TOOL_TYPE,
         config=config,
     )
 
