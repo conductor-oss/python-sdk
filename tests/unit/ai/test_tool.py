@@ -676,6 +676,97 @@ class TestAgentToolRetryConfig:
         assert td.config["retryCount"] == 0
 
 
+class TestWorkflowTool:
+    """Test workflow_tool() and how it is sent to the server."""
+
+    def test_defaults_leave_description_schema_and_settings_to_the_server(self):
+        from conductor.ai.agents.tool import workflow_tool
+
+        td = workflow_tool("start_server")
+        assert td.name == "start_server"
+        assert td.tool_type == "workflow"
+        assert td.description == ""
+        assert td.input_schema == {}
+        assert td.func is None
+        assert td.config == {"workflowName": "start_server"}
+
+    def test_all_settings_go_to_the_config(self):
+        from conductor.ai.agents.tool import workflow_tool
+
+        td = workflow_tool(
+            "start_server",
+            3,
+            tool_name="boot",
+            description="Boot a server.",
+            sync_wait_seconds=0,
+            retry_count=0,
+            retry_delay_seconds=5,
+        )
+        assert td.name == "boot"
+        assert td.description == "Boot a server."
+        assert td.config == {
+            "workflowName": "start_server",
+            "version": 3,
+            "syncWaitSeconds": 0,
+            "retryCount": 0,
+            "retryDelaySeconds": 5,
+        }
+
+    def test_serialized_tool(self):
+        from conductor.ai.agents.agent import Agent
+        from conductor.ai.agents.config_serializer import AgentConfigSerializer
+        from conductor.ai.agents.tool import workflow_tool
+
+        agent = Agent(
+            name="sre",
+            model="openai/gpt-4o",
+            tools=[workflow_tool("start_server", 2, sync_wait_seconds=0, retry_count=1)],
+        )
+        tools = AgentConfigSerializer().serialize(agent)["tools"]
+        assert tools == [
+            {
+                "name": "start_server",
+                "description": "",
+                "inputSchema": {},
+                "toolType": "workflow",
+                "config": {
+                    "workflowName": "start_server",
+                    "version": 2,
+                    "syncWaitSeconds": 0,
+                    "retryCount": 1,
+                },
+            }
+        ]
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"name": ""},
+            {"name": "   "},
+            {"name": "w", "tool_name": ""},
+            {"name": "w", "tool_name": "  "},
+            {"name": "w", "version": 0},
+            {"name": "w", "sync_wait_seconds": -1},
+            {"name": "w", "retry_count": -1},
+            {"name": "w", "retry_delay_seconds": -1},
+            {"name": "w", "version": True},
+            {"name": "w", "retry_count": False},
+            {"name": "w", "sync_wait_seconds": 1.5},
+        ],
+    )
+    def test_bad_arguments_are_rejected(self, kwargs):
+        from conductor.ai.agents.tool import workflow_tool
+
+        with pytest.raises(ValueError):
+            workflow_tool(**kwargs)
+
+    def test_exported(self):
+        import conductor.ai.agents as agents
+
+        assert agents.workflow_tool is not None
+        assert "workflow_tool" in agents.__all__
+
+
 # ── P1-A / P3-A: Dispatch advanced tests ──────────────────────────────
 
 

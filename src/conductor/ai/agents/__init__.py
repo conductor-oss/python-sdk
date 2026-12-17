@@ -224,6 +224,7 @@ from conductor.ai.agents.tool import (
     tool,
     video_tool,
     wait_for_message_tool,
+    workflow_tool,
 )
 
 # openai-agents name alias — ``from conductor.ai.agents import function_tool``
@@ -265,6 +266,7 @@ __all__ = [
     "human_tool",
     "mcp_tool",
     "wait_for_message_tool",
+    "workflow_tool",
     "image_tool",
     "audio_tool",
     "video_tool",

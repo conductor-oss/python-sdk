@@ -6,9 +6,13 @@ completed Conductor workflow that backs an agent.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Optional
+
+# Reads an execution's tool calls; returns None when the execution cannot be read.
+ToolCallsFetcher = Callable[[str], Optional[List[Dict[str, Any]]]]
 
 # ── Status & FinishReason enums ────────────────────────────────────────
 
@@ -378,7 +382,12 @@ class AgentHandle:
             HITL controls and access to the final result.
         """
         event_iter = self._runtime._stream_workflow(self.execution_id)
-        return AgentStream(handle=self, event_iterator=event_iter)
+        return AgentStream(
+            handle=self,
+            event_iterator=event_iter,
+            token_fetcher=self._runtime._extract_token_usage,
+            tool_calls_fetcher=self._runtime._fetch_tool_calls,
+        )
 
     # ── Async methods ────────────────────────────────────────────────
 
@@ -779,6 +788,7 @@ class AgentStream:
         handle: AgentHandle,
         event_iterator: Iterator[AgentEvent],
         token_fetcher: Optional[Callable[[str], Optional["TokenUsage"]]] = None,
+        tool_calls_fetcher: Optional[ToolCallsFetcher] = None,
     ) -> None:
         self.handle = handle
         self.events: List[AgentEvent] = []
@@ -786,6 +796,7 @@ class AgentStream:
         self._event_iterator = event_iterator
         self._exhausted = False
         self._token_fetcher = token_fetcher
+        self._tool_calls_fetcher = tool_calls_fetcher
 
     def __iter__(self) -> Iterator[AgentEvent]:
         """Yield events, capturing them in :attr:`events`."""
@@ -841,6 +852,10 @@ class AgentStream:
                 status = Status.FAILED
                 finish_reason = FinishReason.GUARDRAIL
                 error_message = ev.content
+
+        tool_calls = _tool_calls_from_execution(
+            self._tool_calls_fetcher, self.handle.execution_id, tool_calls
+        )
 
         # Normalize output to always be a dict
         output = _normalize_event_output(output, status, error_message)
@@ -955,10 +970,28 @@ def _normalize_event_output(
 # ── Helper for building results from events ──────────────────────────
 
 
+def _tool_calls_from_execution(
+    fetcher: Optional[ToolCallsFetcher],
+    execution_id: Optional[str],
+    from_events: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """The execution's tool calls, or *from_events* when it cannot be read.
+
+    The stream has no tool events for tools that run as async system tasks
+    (HTTP, MCP, workflow tools), so the execution is the complete record.
+    """
+    if fetcher is None or not execution_id:
+        return from_events
+    # The fetcher logs a failed read and returns None.
+    tool_calls = fetcher(execution_id)
+    return tool_calls if isinstance(tool_calls, list) else from_events
+
+
 def _build_result_from_events(
     events: List[AgentEvent],
     handle: AgentHandle,
     token_fetcher: Optional[Callable[[str], Optional["TokenUsage"]]] = None,
+    tool_calls_fetcher: Optional[ToolCallsFetcher] = None,
 ) -> AgentResult:
     """Build an :class:`AgentResult` from a list of captured events."""
     output = None
@@ -990,6 +1023,8 @@ def _build_result_from_events(
             status = Status.FAILED
             finish_reason = FinishReason.GUARDRAIL
             error_message = ev.content
+
+    tool_calls = _tool_calls_from_execution(tool_calls_fetcher, handle.execution_id, tool_calls)
 
     # Normalize output to always be a dict
     output = _normalize_event_output(output, status, error_message)
@@ -1060,11 +1095,7 @@ class AsyncAgentStream:
             self.events.append(event)
             yield event
         self._exhausted = True
-        self.result = _build_result_from_events(
-            self.events,
-            self.handle,
-            token_fetcher=getattr(self._runtime, "_extract_token_usage", None),
-        )
+        self.result = await self._build_result()
 
     async def get_result(self) -> AgentResult:
         """Drain the stream (if not already) and return the final result."""
@@ -1072,18 +1103,21 @@ class AsyncAgentStream:
             async for event in self._runtime._stream_workflow_async(self.handle.execution_id):
                 self.events.append(event)
             self._exhausted = True
-            self.result = _build_result_from_events(
-                self.events,
-                self.handle,
-                token_fetcher=getattr(self._runtime, "_extract_token_usage", None),
-            )
+            self.result = await self._build_result()
         if self.result is None:
-            self.result = _build_result_from_events(
-                self.events,
-                self.handle,
-                token_fetcher=getattr(self._runtime, "_extract_token_usage", None),
-            )
+            self.result = await self._build_result()
         return self.result
+
+    async def _build_result(self) -> AgentResult:
+        # The token and tool call reads use the sync client; a thread keeps
+        # them off the event loop.
+        return await asyncio.to_thread(
+            _build_result_from_events,
+            self.events,
+            self.handle,
+            token_fetcher=getattr(self._runtime, "_extract_token_usage", None),
+            tool_calls_fetcher=getattr(self._runtime, "_fetch_tool_calls", None),
+        )
 
     # ── Async HITL convenience (delegates to handle) ─────────────
 

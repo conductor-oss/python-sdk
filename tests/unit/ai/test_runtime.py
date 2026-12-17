@@ -14,6 +14,7 @@ import pytest
 from conductor.ai.agents.agent import Agent
 from conductor.ai.agents.result import AgentStatus, EventType
 from conductor.ai.agents.run_settings import RunSettings
+from conductor.client.http.rest import ApiException
 
 
 class MockWorkflowRun:
@@ -870,6 +871,104 @@ class TestExtractToolCalls:
         task.output_data = {"stop": False}
         wf_run = MockWorkflowRun(tasks=[task])
         assert runtime._extract_tool_calls(wf_run) == []
+
+    def test_a_workflow_tool_call_reports_only_the_llm_arguments(self, runtime):
+        call = MagicMock()
+        call.task_type = "AGENT_WORKFLOW_TOOL"
+        call.reference_task_name = "call_abc__1"
+        call.task_def_name = "agent_workflow_tool"
+        call.input_data = {
+            "_agent_tool_name": "start_server",
+            "workflowName": "start_server",
+            "version": 2,
+            "syncWaitSeconds": 10,
+            "autoRetryCount": 2,
+            "workflowInput": {"region": "us-east-1"},
+        }
+        call.output_data = {"workflowId": "wf-1", "status": "RUNNING"}
+        wait = MagicMock()
+        wait.task_type = "AGENT_WORKFLOW_WAIT"
+        wait.reference_task_name = "call_def__2"
+        wait.task_def_name = "agent_workflow_wait"
+        wait.input_data = {
+            "_agent_tool_name": "wait_for_workflow",
+            "workflowId": "wf-1",
+            "timeoutSeconds": 60,
+        }
+        wait.output_data = {"workflowId": "wf-1", "status": "COMPLETED", "output": {"host": "h"}}
+        wf_run = MockWorkflowRun(tasks=[call, wait])
+
+        calls = runtime._extract_tool_calls(wf_run)
+        assert [c["name"] for c in calls] == ["start_server", "wait_for_workflow"]
+        assert calls[0]["args"] == {"region": "us-east-1"}
+        assert calls[0]["result"] == {"workflowId": "wf-1", "status": "RUNNING"}
+        assert calls[1]["args"] == {"workflowId": "wf-1", "timeoutSeconds": 60}
+
+    def test_a_task_with_workflow_input_that_is_not_a_workflow_tool_is_unchanged(self, runtime):
+        task = MagicMock()
+        task.task_type = "start_job"
+        task.reference_task_name = "call_x__1"
+        task.task_def_name = "start_job"
+        task.input_data = {"_agent_tool_name": "start_job", "workflowInput": {"a": 1}, "b": 2}
+        task.output_data = {}
+        wf_run = MockWorkflowRun(tasks=[task])
+
+        calls = runtime._extract_tool_calls(wf_run)
+        assert calls[0]["args"] == {"workflowInput": {"a": 1}, "b": 2}
+
+    def test_the_workflow_tool_end_of_run_tasks_are_not_tool_calls(self, runtime):
+        check = MagicMock()
+        check.task_type = "AGENT_WORKFLOW_END_CHECK"
+        check.reference_task_name = "sre_workflow_end_check__1"
+        check.task_def_name = "sre_workflow_end_check"
+        check.input_data = {}
+        check.output_data = {"passed": True}
+        wait = MagicMock()
+        wait.task_type = "AGENT_WORKFLOW_END_WAIT"
+        wait.reference_task_name = "sre_workflow_end_wait"
+        wait.task_def_name = "sre_workflow_end_wait"
+        wait.input_data = {}
+        wait.output_data = {"startedWorkflows": []}
+        wf_run = MockWorkflowRun(tasks=[check, wait])
+
+        assert runtime._extract_tool_calls(wf_run) == []
+        assert [
+            e for e in runtime._extract_events(wf_run, "wf-1") if e.type.value.startswith("tool")
+        ] == []
+
+    def test_fetch_tool_calls_returns_none_when_the_execution_cannot_be_read(
+        self, runtime, caplog
+    ):
+        runtime._workflow_client.get_workflow.side_effect = ApiException(status=0, reason="down")
+
+        with caplog.at_level(logging.WARNING):
+            assert runtime._fetch_tool_calls("wf-1") is None
+        assert "wf-1" in caplog.text
+
+    def test_fetch_tool_calls_does_not_hide_a_bug(self, runtime):
+        runtime._workflow_client.get_workflow.side_effect = TypeError("bug")
+
+        with pytest.raises(TypeError):
+            runtime._fetch_tool_calls("wf-1")
+
+    def test_run_by_name_with_on_event_reports_tool_calls_and_token_usage(self, runtime):
+        from conductor.ai.agents.result import AgentEvent, TokenUsage
+
+        calls = [{"name": "math_add", "args": {"a": 1}, "result": {"sum": 2}}]
+        usage = TokenUsage(prompt_tokens=3, completion_tokens=2, total_tokens=5)
+        runtime._workflow_client.start_workflow.return_value = "wf-1"
+        runtime._stream_workflow = MagicMock(
+            return_value=iter([AgentEvent(type=EventType.DONE, output="done")])
+        )
+        runtime._fetch_tool_calls = MagicMock(return_value=calls)
+        runtime._extract_token_usage = MagicMock(return_value=usage)
+        seen = []
+
+        result = runtime._run_by_name("agent", "hi", on_event=seen.append)
+
+        assert len(seen) == 1
+        assert result.tool_calls == calls
+        assert result.token_usage == usage
 
 
 # ── get_status ──────────────────────────────────────────────────────────

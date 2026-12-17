@@ -250,7 +250,7 @@ for event in handle.stream():
         print(event.output)
 ```
 
-A tool can be a Python function (`@tool`), an HTTP endpoint (`http_tool`), an MCP server (`mcp_tool`), an OpenAPI spec (`api_tool`), a person (`human_tool`), another agent (`agent_tool`), or a `@worker_task` worker you already run. See the [tools guide](docs/agents/concepts/tools.md), [guardrails](docs/agents/concepts/guardrails.md), and the [HTTP and MCP tools](examples/agents/04_http_and_mcp_tools.py) and [existing workers](examples/agents/14_existing_workers.py) examples.
+A tool can be a Python function (`@tool`), an HTTP endpoint (`http_tool`), an MCP server (`mcp_tool`), an OpenAPI spec (`api_tool`), a person (`human_tool`), another agent (`agent_tool`), a workflow already registered on the server (`workflow_tool`), or a `@worker_task` worker you already run. See the [tools guide](docs/agents/concepts/tools.md), [guardrails](docs/agents/concepts/guardrails.md), and the [HTTP and MCP tools](examples/agents/04_http_and_mcp_tools.py) and [existing workers](examples/agents/14_existing_workers.py) examples.
 
 ### 2. Agents and workflows orchestrate agents
 
