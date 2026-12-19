@@ -227,6 +227,11 @@ class AgentStatus:
 # ── HITL targeting helper ──────────────────────────────────────────────
 
 
+def _recovered(finish_reason: Optional["FinishReason"]) -> bool:
+    """True when a DONE follows an ERROR: the ERROR reported a failed task the agent recovered from."""
+    return finish_reason == FinishReason.ERROR
+
+
 def _target_execution_id(default_execution_id: str, event: Optional["AgentEvent"]) -> str:
     """Resolve which execution a HITL response should target.
 
@@ -831,6 +836,8 @@ class AgentStream:
                     tool_calls.append({"name": ev.tool_name, "result": ev.result})
             elif ev.type == EventType.DONE:
                 output = ev.output
+                if _recovered(finish_reason):
+                    status, error_message = Status.COMPLETED, None
                 finish_reason = FinishReason.STOP
             elif ev.type == EventType.ERROR:
                 output = ev.content
@@ -980,6 +987,8 @@ def _build_result_from_events(
                 tool_calls.append({"name": ev.tool_name, "result": ev.result})
         elif ev.type == EventType.DONE:
             output = ev.output
+            if _recovered(finish_reason):
+                status, error_message = Status.COMPLETED, None
             finish_reason = FinishReason.STOP
         elif ev.type == EventType.ERROR:
             output = ev.content

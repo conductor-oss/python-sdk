@@ -417,6 +417,18 @@ class TestBuildResultFromEvents:
         assert result.finish_reason == FinishReason.ERROR
         assert result.error == "401 Unauthorized"
 
+    def test_done_after_error_means_the_run_recovered(self):
+        handle = AgentHandle(execution_id="wf-1", runtime=MagicMock())
+        events = [
+            AgentEvent(type=EventType.ERROR, content="write_file refused"),
+            AgentEvent(type=EventType.DONE, output="Hello"),
+        ]
+        result = _build_result_from_events(events, handle)
+        assert result.status == Status.COMPLETED
+        assert result.finish_reason == FinishReason.STOP
+        assert result.error is None
+        assert result.output == {"result": "Hello"}
+
     def test_guardrail_fail_event(self):
         handle = AgentHandle(execution_id="wf-1", runtime=MagicMock())
         events = [
