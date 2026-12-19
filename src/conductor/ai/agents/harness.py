@@ -320,7 +320,7 @@ def read_file(
         The requested lines and the file's total line count.
     """
     target = harness_files.resolve(context, path)
-    entry = harness_files.backend().list(context).get(target)
+    entry, _ = harness_files.backend().lookup(context, target)
     if entry is None:
         return {"path": _display(target), "error": "no such file"}
     text = _text(harness_files.backend().read(context, entry))

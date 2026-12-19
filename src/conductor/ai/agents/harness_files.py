@@ -389,7 +389,7 @@ def read_run_file(execution_id: str, path: str, configuration: Any = None) -> st
     """Read one file of a run as text. Pass the root execution id and the runtime's *configuration*."""
     context = ToolContext(execution_id=execution_id)
     with using(configuration):
-        entry = backend().list(context).get(normalize(path))
+        entry, _ = backend().lookup(context, normalize(path))
         if entry is None:
             raise FileNotFoundError(path)
         return backend().read(context, entry).decode("utf-8")
