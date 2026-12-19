@@ -767,7 +767,7 @@ class TaskRunner:
         )
 
         # Set task context (similar to AsyncIO implementation)
-        _set_task_context(task, initial_task_result)
+        _set_task_context(task, initial_task_result, self.configuration)
 
         # Publish TaskExecutionStarted event
         self.event_dispatcher.publish(TaskExecutionStarted(

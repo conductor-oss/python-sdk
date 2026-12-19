@@ -153,10 +153,12 @@ class TestRegisterHybridTransferWorkers:
         mgr = Agent(name="manager", model="openai/gpt-4o", tools=[fetch])
         mgr.agents = [Agent(name="researcher", model="openai/gpt-4o")]
 
+        from conductor.ai.agents.runtime.config import AgentConfig
         from conductor.ai.agents.runtime.runtime import AgentRuntime
         from conductor.ai.agents.runtime.tool_registry import ToolRegistry
 
         rt = AgentRuntime.__new__(AgentRuntime)
+        rt._config = AgentConfig()
 
         called_with = []
 

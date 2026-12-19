@@ -29,9 +29,13 @@ class ToolContext:
     Attributes:
         session_id: The session ID for the current execution.
         execution_id: The Conductor execution ID.
-        agent_name: The name of the agent executing this tool.
+        agent_name: The name of the agent executing this tool: the name of the
+            workflow the tool task runs in, which for an agent or sub-agent is
+            its name.
         metadata: Arbitrary metadata from the agent.
         dependencies: User-provided dependencies (DB connections, API clients, etc.)
+        task_id: The Conductor task ID of this tool call. A retried delivery of the
+            same call keeps the same ID, so tools can use it to stay idempotent.
     """
 
     session_id: str = ""
@@ -40,6 +44,7 @@ class ToolContext:
     metadata: Dict[str, Any] = field(default_factory=dict)
     dependencies: Dict[str, Any] = field(default_factory=dict)
     state: Dict[str, Any] = field(default_factory=dict)
+    task_id: str = ""
 
 
 # ── ToolDef (serialisable tool definition) ──────────────────────────────
