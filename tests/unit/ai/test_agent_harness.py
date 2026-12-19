@@ -293,23 +293,21 @@ def names(agent):
     return [get_tool_def(t).name for t in agent.tools]
 
 
-def test_agent_harness_assembles_tools_and_prompt(tmp_path, monkeypatch):
+def test_agent_harness_assembles_tools_and_prompt():
     from conductor.ai.agents import tool
 
     @tool
-    def get_weather(city: str) -> dict:
-        """Weather."""
-        return {"city": city}
+    def user_tool(x: str) -> dict:
+        """A user tool."""
+        return {"x": x}
 
-    analyst = Agent(
-        name="weather_analyst", model="openai/gpt-4o-mini", instructions="Compare cities."
-    )
+    helper = Agent(name="helper", model="m", instructions="Help.")
     agent = agent_harness(
-        name="planner",
-        model="openai/gpt-4o-mini",
-        instructions="You are a travel assistant.",
-        tools=[get_weather],
-        subagents=[analyst],
+        name="lead",
+        model="m",
+        instructions="Do the task.",
+        tools=[user_tool],
+        subagents=[helper],
         approval=["harness_write_file"],
     )
 
@@ -320,25 +318,25 @@ def test_agent_harness_assembles_tools_and_prompt(tmp_path, monkeypatch):
         "harness_read_file",
         "harness_write_file",
         "harness_edit_file",
-        "get_weather",
-        "weather_analyst",
+        "user_tool",
+        "helper",
     ]
     assert agent.max_turns == 50
     assert agent.instructions.startswith(DEFAULT_INSTRUCTIONS)
-    assert "You are a travel assistant." in agent.instructions
+    assert "Do the task." in agent.instructions
 
     by_name = {get_tool_def(t).name: get_tool_def(t) for t in agent.tools}
     assert by_name["harness_write_file"].approval_required is True
     assert by_name["harness_write_file"].func is not None
     assert by_name["harness_edit_file"].approval_required is False
-    assert by_name["weather_analyst"].tool_type == "agent_tool"
+    assert by_name["helper"].tool_type == "agent_tool"
 
     # The caller's sub-agent is left unchanged; the harness wires a copy.
-    assert analyst.tools in (None, [])
-    assert analyst.instructions == "Compare cities."
-    wired = by_name["weather_analyst"].config["agent"]
-    assert wired is not analyst
-    assert wired.instructions.startswith("Compare cities.")
+    assert helper.tools in (None, [])
+    assert helper.instructions == "Help."
+    wired = by_name["helper"].config["agent"]
+    assert wired is not helper
+    assert wired.instructions.startswith("Help.")
     assert wired.instructions.endswith(SUBAGENT_INSTRUCTIONS)
     assert "Today is" in wired.instructions
     assert "Give the source of each claim" in wired.instructions

@@ -496,6 +496,14 @@ def _as_subagent(sub: Agent, approval: Tuple[str, ...]) -> Agent:
 
 
 def _today() -> str:
+    """Today's date for the prompts of the agent and its sub-agents.
+
+    A model does not know the date; it guesses one from its training data and
+    then distrusts tool results dated later. Without it, gpt-6-luna took "this
+    weekend" in example 120 to be a June weekend and refused a December
+    forecast as the wrong dates. How much this matters depends on the model.
+    The date is fixed when the agent is built.
+    """
     return dt.date.today().strftime("%A, %B %d, %Y")
 
 
@@ -546,8 +554,7 @@ def agent_harness(
             agent_tool(_as_subagent(sub, approval), name=sub.name, description=_describe(sub))
         )
 
-    # The model's idea of today comes from its training data, which makes it
-    # argue with dated tool results; tell it the date.
+    # See _today() for why the prompt carries the date.
     full_instructions = f"{DEFAULT_INSTRUCTIONS}\nToday is {_today()}.\n"
     if instructions:
         full_instructions += f"\n## Your task\n{instructions.strip()}\n"
