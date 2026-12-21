@@ -263,13 +263,21 @@ def _agent_with_email_tool(model):
 
 
 def _agent_with_strict_tool(model):
-    """Agent with strict_tool (always-fail guardrail for escalation)."""
+    """Agent with strict_tool (always-fail guardrail for escalation).
+
+    Each guardrail has its own retry budget (conductor-oss/conductor#2049): with
+    max_retries=1 the first rejection is a retry, and only a second rejection
+    escalates to raise. So the instructions ask the model to call the tool once
+    more after a rejection; a model that gives up after one rejection completes
+    the run, which is correct server behavior but tests no escalation.
+    """
     return Agent(
         name="e2e_gr_strict",
         model=model,
         instructions=(
             "You have strict_tool. Call it with the text provided. "
-            "Report the result."
+            "If its result is rejected, call it once more with the same text. "
+            "Then report what happened."
         ),
         tools=[strict_tool],
     )
