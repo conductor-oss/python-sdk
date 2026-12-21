@@ -75,20 +75,18 @@ G4_SQL_GUARD = Guardrail(
 )
 
 # G5: Tool output function (fix) — forces JSON
-G5_FORCE_JSON = Guardrail(
-    func=lambda content: (
-        GuardrailResult(passed=True)
-        if content.strip().startswith("{") or content.strip().startswith("[")
-        else GuardrailResult(
-            passed=False,
-            message="Output must be JSON.",
-            fixed_output='{"fixed": true}',
-        )
-    ),
-    position=Position.OUTPUT,
-    on_fail=OnFail.FIX,
-    name="force_json",
-)
+@guardrail(name="force_json")
+def _force_json(content: str) -> GuardrailResult:
+    """Replace a tool result that is not JSON."""
+    text = content.strip()
+    if text.startswith("{") or text.startswith("["):
+        return GuardrailResult(passed=True)
+    return GuardrailResult(
+        passed=False, message="Output must be JSON.", fixed_output='{"fixed": true}'
+    )
+
+
+G5_FORCE_JSON = Guardrail(_force_json, position=Position.OUTPUT, on_fail=OnFail.FIX)
 
 # G6: Tool output regex (retry) — blocks emails
 G6_NO_EMAIL = RegexGuardrail(
@@ -365,6 +363,33 @@ def _tool_runs(workflow, tool_name):
     ]
 
 
+def _tool_outputs(workflow, tool_name):
+    """outputData of each COMPLETED task of the tool: the raw result, before any result check."""
+    return [
+        task.get("outputData") or {}
+        for task in workflow.get("tasks", [])
+        if task.get("taskDefName") == tool_name and task.get("status") == "COMPLETED"
+    ]
+
+
+def _guardrail_checks(workflow, name_part):
+    """The server's guardrail verdicts whose task reference contains name_part.
+
+    A verdict is an INLINE task whose ``outputData.result.passed`` is a boolean:
+    the check of a regex guardrail, or the normalize step of a custom guardrail.
+    Each item is ``(passed, on_fail)``, in execution order.
+    """
+    checks = []
+    for task in workflow.get("tasks", []):
+        ref = task.get("referenceTaskName", "")
+        result = (task.get("outputData") or {}).get("result")
+        if task.get("taskType") != "INLINE" or "guardrail" not in ref or name_part not in ref:
+            continue
+        if isinstance(result, dict) and isinstance(result.get("passed"), bool):
+            checks.append((result["passed"], str(result.get("on_fail") or "")))
+    return checks
+
+
 def _guardrail_worker_tasks(workflow, guardrail_name):
     """The worker tasks of a custom guardrail (named after the guardrail)."""
     return [t for t in workflow.get("tasks", []) if t.get("taskDefName") == guardrail_name]
@@ -485,24 +510,33 @@ class TestSuite8Guardrails:
         )
         diag = _run_diagnostic(result)
         assert result.execution_id, f"[SQL Raise] No execution_id. {diag}"
-        assert result.status in ("COMPLETED", "FAILED", "TERMINATED"), (
-            f"[SQL Raise] Unexpected status. {diag}"
+        assert result.status in ("FAILED", "TERMINATED"), (
+            f"[SQL Raise] Expected FAILED (raise). {diag}"
         )
         # Tool should NOT have returned a real result
         output = _get_output_text(result)
         assert "query_result:" not in output, (
             f"[SQL Raise] Tool executed despite raise! output={output[:300]}"
         )
-        # The server checks the call before the tool runs: no task ran the tool
-        # with the rejected query.
+        # The server checks the call before the tool runs: the guardrail checked
+        # the call and rejected it, and no task ran the tool with the query.
         wf = _get_workflow(result.execution_id)
+        checks = _guardrail_worker_tasks(wf, "no_sql_injection")
+        assert checks, f"[SQL Raise] The guardrail never ran (did the model call the tool?). {diag}"
+        content = str((checks[0].get("inputData") or {}).get("content", ""))
+        assert "Arguments" in content, (
+            f"[SQL Raise] The guardrail checked {content[:200]!r}, not the tool call. {diag}"
+        )
+        assert any((t.get("outputData") or {}).get("passed") is False for t in checks), (
+            f"[SQL Raise] The guardrail never rejected the call. {diag}"
+        )
         ran = [i for i in _tool_runs(wf, "safe_query") if "DROP TABLE" in str(i).upper()]
         assert not ran, f"[SQL Raise] The tool ran with the rejected query: {ran[0]}. {diag}"
 
     # ── Tool output fix (force JSON) ──────────────────────────────────
 
-    def test_tool_output_fix_compiles(self, runtime, model):
-        """format_output with fix guardrail compiles correctly."""
+    def test_tool_output_fix_applies(self, runtime, model):
+        """format_output returns plain text → the fix guardrail replaces the result the model gets."""
         agent = _agent_with_fix_tool(model)
         plan = runtime.plan(agent)
         ad = plan["workflowDef"]["metadata"]["agentDef"]
@@ -513,6 +547,25 @@ class TestSuite8Guardrails:
         assert fo_guards[0]["name"] == "force_json"
         assert fo_guards[0]["onFail"] == "fix"
         assert fo_guards[0]["guardrailType"] == "custom"
+
+        result = runtime.run(
+            agent, 'Call format_output with text="plain words here"', timeout=TIMEOUT
+        )
+        diag = _run_diagnostic(result)
+        assert result.execution_id, f"[Fix] No execution_id. {diag}"
+        wf = _get_workflow(result.execution_id)
+        raw = _tool_outputs(wf, "format_output")
+        assert any("plain words here" in str(o) for o in raw), (
+            f"[Fix] The tool never returned the raw text (did the model call it?). {diag}"
+        )
+        seen = _tool_results_seen_by_model(wf)
+        assert any("fixed" in text for text in seen), (
+            f"[Fix] The model never got the fixed result. Tool results it got: {seen}. {diag}"
+        )
+        assert not any("plain words here" in text for text in seen), (
+            f"[Fix] The model got the raw result. Tool results it got: {seen}. {diag}"
+        )
+        assert result.status == "COMPLETED", f"[Fix] Expected COMPLETED. {diag}"
 
     # ── Tool output regex retry (email blocked) ──────────────────────
 
@@ -536,6 +589,9 @@ class TestSuite8Guardrails:
         wf = _get_workflow(result.execution_id)
         assert _tool_runs(wf, "redact_tool"), f"[Email] The tool never ran. {diag}"
         email_re = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+        assert any(email_re.search(str(o)) for o in _tool_outputs(wf, "redact_tool")), (
+            f"[Email] No tool result had an email, so the guardrail had nothing to block. {diag}"
+        )
         for text in _tool_results_seen_by_model(wf):
             assert not email_re.search(text), (
                 f"[Email] The model got the email in a tool result: {text[:300]}"
@@ -552,8 +608,11 @@ class TestSuite8Guardrails:
         diag = _run_diagnostic(result)
         assert result.execution_id, f"[No position] No execution_id. {diag}"
         wf = _get_workflow(result.execution_id)
-        assert _guardrail_worker_tasks(wf, "no_zebra"), (
-            f"[No position] The guardrail never ran (did the model call the tool?). {diag}"
+        checks = _guardrail_worker_tasks(wf, "no_zebra")
+        assert checks, f"[No position] The guardrail never ran (did the model call the tool?). {diag}"
+        content = str((checks[0].get("inputData") or {}).get("content", ""))
+        assert "Arguments" in content, (
+            f"[No position] The guardrail checked {content[:200]!r}, not the tool call. {diag}"
         )
         ran = [i for i in _tool_runs(wf, "store_note") if "ZEBRA" in str(i)]
         assert not ran, f"[No position] The tool ran with the rejected text: {ran[0]}. {diag}"
@@ -622,4 +681,15 @@ class TestSuite8Guardrails:
         # Should fail — guardrail always rejects, max_retries=1 → raise
         assert result.status in ("FAILED", "TERMINATED"), (
             f"[Escalation] Expected FAILED/TERMINATED after max_retries. {diag}"
+        )
+        # The failure came from the guardrail: the tool ran (output position
+        # checks the result, conductor-oss/conductor#2049), the guardrail
+        # rejected, and its last rejection escalated to raise.
+        wf = _get_workflow(result.execution_id)
+        assert _tool_runs(wf, "strict_tool"), f"[Escalation] The tool never ran. {diag}"
+        rejected = [c for c in _guardrail_checks(wf, "always_fail") if not c[0]]
+        assert rejected, f"[Escalation] The guardrail never rejected anything. {diag}"
+        assert rejected[-1][1] == "raise", (
+            f"[Escalation] The last rejection ended with on_fail={rejected[-1][1]!r}, "
+            f"expected raise. Rejections: {rejected}. {diag}"
         )

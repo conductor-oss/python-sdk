@@ -487,6 +487,9 @@ def _make_kitchen_sink_agent(mcp_url: str) -> Agent:
         patterns=[r"password"],
         name="no_password",
         message="No passwords in output.",
+        # Explicit, to match KITCHEN_SINK_SPEC: without a position the SDK sends
+        # none, and the compiled agentDef shows none (CCOR-13879).
+        position="output",
         on_fail="retry",
     )
 
