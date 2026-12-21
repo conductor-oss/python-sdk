@@ -3,9 +3,10 @@
 Demonstrates a guardrail attached to a specific tool that blocks dangerous
 inputs (like SQL injection) before the tool function executes.
 
-Tool guardrails use Python-level wrapping: the guardrail check runs inside
-the tool worker, before (``position="input"``) or after (``position="output"``)
-the tool function itself.
+The server checks a tool guardrail: position ``"input"`` (or none) checks
+the call before the tool runs, ``"output"`` checks the tool's result before
+the model sees it. Servers before conductor-oss/conductor#2049 checked every
+tool guardrail on the call, whatever its position.
 
 Requirements:
     - Conductor server with LLM support

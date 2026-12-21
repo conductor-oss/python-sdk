@@ -1,12 +1,16 @@
 """CLI tool with guardrails — safe command execution.
 
 Demonstrates tool-level guardrails on CLI commands. The agent can run
-whitelisted commands, but a RegexGuardrail blocks dangerous patterns
-(e.g. ``rm -rf``, ``sudo``) *before* the command executes.
+whitelisted commands, but RegexGuardrails on the ``run_command`` tool block
+dangerous commands (e.g. ``rm``, ``sudo``) *before* the command executes.
 
-Guardrails are compiled into Conductor workflow tasks that run between
-the LLM's tool-call decision and the actual fork-join execution.
-If a guardrail fails:
+``CliConfig(guardrails=[...])`` attaches the guardrails to the ``run_command``
+tool. The server checks each call (position ``"input"``) between the LLM's
+tool-call decision and the command. It checks the call as text: a
+``Tool: ops_agent_run_command`` line and an ``Arguments:`` line with the
+arguments as JSON, for example ``{"command": "rm", "args": ["-rf", "/"]}``
+or ``{"command": "rm -rf /"}``. So the patterns match the start of the
+command field. If a guardrail fails:
 
 - ``on_fail="raise"`` terminates the workflow immediately
 - ``on_fail="retry"`` feeds the rejection back to the LLM so it
@@ -15,8 +19,8 @@ If a guardrail fails:
 
 This example uses two guardrails:
 
-1. **block_destructive** — ``on_fail="raise"``: hard-blocks ``rm -rf``,
-   ``mkfs``, and ``dd`` patterns. No retry, no negotiation.
+1. **block_destructive** — ``on_fail="raise"``: hard-blocks ``rm``,
+   ``mkfs``, and ``dd`` commands. No retry, no negotiation.
 2. **review_sudo** — ``on_fail="retry"``: rejects ``sudo`` commands and
    asks the LLM to try without elevated privileges.
 
@@ -27,30 +31,32 @@ Requirements:
 
 from settings import settings
 
-from conductor.ai.agents import Agent, AgentRuntime, CliConfig, OnFail, RegexGuardrail
+from conductor.ai.agents import Agent, AgentRuntime, CliConfig, OnFail, Position, RegexGuardrail
 
 # ── Guardrails ────────────────────────────────────────────────────────
 
 block_destructive = RegexGuardrail(
     patterns=[
-        r"rm\s+-rf\s+/",  # rm -rf /
-        r"mkfs\.",  # mkfs.ext4, mkfs.xfs, ...
-        r"\bdd\s+if=",  # dd if=/dev/zero ...
+        r'"command"\s*:\s*"rm\b',  # rm, with any arguments
+        r'"command"\s*:\s*"mkfs\b',  # mkfs, mkfs.ext4, mkfs.xfs, ...
+        r'"command"\s*:\s*"dd\b',  # dd
     ],
     mode="block",
     name="block_destructive",
     message="Destructive system commands are not allowed.",
+    position=Position.INPUT,  # check the call, before the command runs
     on_fail=OnFail.RAISE,  # hard stop — no retry
 )
 
 review_sudo = RegexGuardrail(
-    patterns=[r"\bsudo\b"],
+    patterns=[r'"command"\s*:\s*"sudo\b'],
     mode="block",
     name="review_sudo",
     message=(
         "Commands requiring sudo are not permitted. "
         "Rewrite the command without elevated privileges."
     ),
+    position=Position.INPUT,
     on_fail=OnFail.RETRY,  # LLM gets another chance
     max_retries=2,
 )
@@ -69,8 +75,10 @@ ops_agent = Agent(
     cli_config=CliConfig(
         allowed_commands=["ls", "cat", "df", "du", "git", "ps", "uname", "wc"],
         timeout=15,
+        # On the run_command tool: guardrails on the agent would check the
+        # agent's answer and never block a command.
+        guardrails=[block_destructive, review_sudo],
     ),
-    guardrails=[block_destructive, review_sudo],
 )
 
 # ── Run ───────────────────────────────────────────────────────────────
@@ -81,7 +89,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print("  CLI Tool with Guardrails")
     print("  Allowed: ls, cat, df, du, git, ps, uname, wc")
-    print("  Blocked: rm -rf, sudo, mkfs, dd")
+    print("  Blocked before the command runs: rm, sudo, mkfs, dd")
     print("=" * 60)
     print(f"\nPrompt: {prompt}\n")
 

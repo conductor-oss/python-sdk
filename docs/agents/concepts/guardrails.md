@@ -16,6 +16,31 @@ Attach guardrails to an agent or tool, keep custom functions importable by worke
 processes, and avoid sending secrets to model-based validation. Test both pass and
 failure paths. See [API reference](../reference/api.md).
 
+## Position
+
+What a guardrail checks depends on where you attach it and on its `position`:
+
+| Attached to | `position="input"` | `position="output"` | Not set |
+|---|---|---|---|
+| An agent | the prompt, checked by this SDK before the run starts | the agent's answer | `"output"` |
+| A tool | the tool call, before the tool runs | the tool's result, before the model sees it | `"input"` |
+
+Leave `position` unset unless you mean one of these. The SDK then sends no position,
+and the server picks it by where the guardrail is attached. A tool guardrail with
+`position="output"` runs after the tool's side effects, so it cannot stop them. For a
+human review of a tool call (`on_fail="human"`), leave the position unset.
+
+- The server runs tool guardrails and agent output guardrails. It does not run
+  agent-level `"input"` guardrails yet, so this SDK checks them on the client before
+  it starts the run.
+- Result checks need a Conductor server with conductor-oss/conductor#2049. Older
+  servers check every tool guardrail on the call, whatever its position.
+- Earlier SDK releases sent `"output"` when no position was set. With a server that
+  has #2049, such a tool guardrail checks the result, after the tool runs. Set
+  `position="input"` to keep checking the call.
+- To guard the commands of the CLI tool, pass the guardrails in
+  `CliConfig(guardrails=[...])`. Guardrails on the agent check its answer.
+
 ## Patterns
 
 Use `RegexGuardrail` for deterministic format checks, `LLMGuardrail` for semantic
