@@ -898,6 +898,7 @@ class Agent:
                 working_dir=cfg.working_dir,
                 allow_shell=cfg.allow_shell,
                 agent_name=self.name,
+                guardrails=cfg.guardrails,
             )
         )
 
