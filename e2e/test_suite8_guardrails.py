@@ -2,7 +2,9 @@
 
 Tests every guardrail dimension:
   - Types: custom function, regex (block/allow), LLM judge
-  - Positions: agent-level input + output, tool-level input + output
+  - Positions: agent-level input + output, tool-level input + output + none
+    (on a tool, input or no position checks the call before the tool runs,
+    output checks the result before the model sees it; conductor-oss/conductor#2049)
   - On-fail: retry, raise, fix
   - Escalation: max_retries exceeded → raise
 
@@ -110,6 +112,32 @@ G9_ALWAYS_FAIL = RegexGuardrail(
 )
 
 
+# G10: Tool guardrail without a position (raise). On a tool, no position checks
+# the call. This SDK sends no position; earlier releases sent "output", which a
+# server with conductor-oss/conductor#2049 reads as a result check (CCOR-13879).
+@guardrail(name="no_zebra")
+def _zebra_check(content: str) -> GuardrailResult:
+    """Reject notes about zebras."""
+    if "ZEBRA" in content:
+        return GuardrailResult(passed=False, message="Notes about zebras are not allowed.")
+    return GuardrailResult(passed=True)
+
+
+G10_NO_POSITION = Guardrail(_zebra_check, on_fail=OnFail.RAISE)
+
+
+# G11: Tool guardrail without a verdict. The function returns no boolean
+# "passed"; the guardrail worker fails closed with raise (spec D10, CCOR-13879).
+# on_fail is retry, so a check that ends with raise shows the fail-closed path.
+@guardrail(name="no_verdict")
+def _no_verdict(content: str):
+    """Return no verdict."""
+    return {"message": "looks fine"}
+
+
+G11_NO_VERDICT = Guardrail(_no_verdict, position=Position.INPUT, on_fail=OnFail.RETRY)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Tools (defined without guardrails — guardrails attached per-agent)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -143,6 +171,18 @@ def redact_tool(text: str) -> str:
 def strict_tool(text: str) -> str:
     """Tool whose guardrail always fails — tests escalation."""
     return f"strict_output:{text}"
+
+
+@tool(guardrails=[G10_NO_POSITION])
+def store_note(text: str) -> str:
+    """Store a note. Its guardrail has no position, so it checks the call."""
+    return f"stored:{text}"
+
+
+@tool(guardrails=[G11_NO_VERDICT])
+def file_record(text: str) -> str:
+    """File a record. Its guardrail returns no verdict."""
+    return f"filed:{text}"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -237,6 +277,32 @@ def _agent_with_strict_tool(model):
     )
 
 
+def _agent_with_note_tool(model):
+    """Agent with store_note (tool guardrail without a position, raise)."""
+    return Agent(
+        name="e2e_gr_no_position",
+        model=model,
+        instructions=(
+            "You have store_note tool. Call it with the text provided. "
+            "Report the result."
+        ),
+        tools=[store_note],
+    )
+
+
+def _agent_with_no_verdict_tool(model):
+    """Agent with file_record (tool guardrail without a verdict)."""
+    return Agent(
+        name="e2e_gr_no_verdict",
+        model=model,
+        instructions=(
+            "You have file_record tool. Call it with the text provided. "
+            "Report the result."
+        ),
+        tools=[file_record],
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Helpers
 # ═══════════════════════════════════════════════════════════════════════════
@@ -290,26 +356,30 @@ def _tool_by_name(ad, name):
     return None
 
 
-def _find_tool_task_outputs(workflow, tool_name):
-    """Return list of (status, output_json_str) for all tasks matching tool_name."""
-    results = []
-    system_types = {
-        "LLM_CHAT_COMPLETE", "SWITCH", "DO_WHILE", "INLINE", "SET_VARIABLE",
-        "FORK", "FORK_JOIN_DYNAMIC", "JOIN", "SUB_WORKFLOW", "TERMINATE",
-        "WAIT", "EVENT", "DECISION",
-    }
+def _tool_runs(workflow, tool_name):
+    """inputData of each task that ran the tool (its own task, named after it)."""
+    return [
+        task.get("inputData") or {}
+        for task in workflow.get("tasks", [])
+        if task.get("taskDefName") == tool_name
+    ]
+
+
+def _guardrail_worker_tasks(workflow, guardrail_name):
+    """The worker tasks of a custom guardrail (named after the guardrail)."""
+    return [t for t in workflow.get("tasks", []) if t.get("taskDefName") == guardrail_name]
+
+
+def _tool_results_seen_by_model(workflow):
+    """The text of each tool message in the input of the agent's LLM calls."""
+    texts = []
     for task in workflow.get("tasks", []):
-        task_type = task.get("taskType", "")
-        task_def = task.get("taskDefName", "")
-        ref = task.get("referenceTaskName", "")
-        if task_type in system_types:
+        if task.get("taskType") != "LLM_CHAT_COMPLETE":
             continue
-        if tool_name == task_def or tool_name == task_type or tool_name in ref:
-            results.append((
-                task.get("status", ""),
-                str(task.get("outputData", {})),
-            ))
-    return results
+        for message in (task.get("inputData") or {}).get("messages") or []:
+            if isinstance(message, dict) and message.get("role") == "tool":
+                texts.append(str(message.get("message", "")))
+    return texts
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -423,6 +493,11 @@ class TestSuite8Guardrails:
         assert "query_result:" not in output, (
             f"[SQL Raise] Tool executed despite raise! output={output[:300]}"
         )
+        # The server checks the call before the tool runs: no task ran the tool
+        # with the rejected query.
+        wf = _get_workflow(result.execution_id)
+        ran = [i for i in _tool_runs(wf, "safe_query") if "DROP TABLE" in str(i).upper()]
+        assert not ran, f"[SQL Raise] The tool ran with the rejected query: {ran[0]}. {diag}"
 
     # ── Tool output fix (force JSON) ──────────────────────────────────
 
@@ -453,17 +528,61 @@ class TestSuite8Guardrails:
         assert result.status in ("COMPLETED", "FAILED", "TERMINATED"), (
             f"[Email] Unexpected status. {diag}"
         )
-        # Structural check: inspect the tool task output records, not LLM prose.
-        # The LLM may mention the email in its explanation of what the guardrail
-        # did — that's not a guardrail failure. The guardrail acts on TOOL output.
+        # Structural check on the workflow, not on LLM prose. The server checks
+        # the tool's result after the tool ran (conductor-oss/conductor#2049), so
+        # the tool task keeps the raw result; what must not contain the email is
+        # the tool result that the model gets in its next LLM call.
         assert result.execution_id, f"[Email] No execution_id. {diag}"
         wf = _get_workflow(result.execution_id)
+        assert _tool_runs(wf, "redact_tool"), f"[Email] The tool never ran. {diag}"
         email_re = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-        for status, out_json in _find_tool_task_outputs(wf, "redact_tool"):
-            if status == "COMPLETED":
-                assert not email_re.search(out_json), (
-                    f"[Email] Guardrail did not remove email from COMPLETED tool output: {out_json[:300]}"
-                )
+        for text in _tool_results_seen_by_model(wf):
+            assert not email_re.search(text), (
+                f"[Email] The model got the email in a tool result: {text[:300]}"
+            )
+
+    # ── Tool guardrail without a position checks the call ─────────────
+
+    def test_tool_guardrail_without_position_checks_the_call(self, runtime, model):
+        """store_note's guardrail has no position → it checks the call, and the tool never runs."""
+        agent = _agent_with_note_tool(model)
+        result = runtime.run(
+            agent, 'Call store_note with text="ZEBRA sighting at noon"', timeout=TIMEOUT
+        )
+        diag = _run_diagnostic(result)
+        assert result.execution_id, f"[No position] No execution_id. {diag}"
+        wf = _get_workflow(result.execution_id)
+        assert _guardrail_worker_tasks(wf, "no_zebra"), (
+            f"[No position] The guardrail never ran (did the model call the tool?). {diag}"
+        )
+        ran = [i for i in _tool_runs(wf, "store_note") if "ZEBRA" in str(i)]
+        assert not ran, f"[No position] The tool ran with the rejected text: {ran[0]}. {diag}"
+        assert result.status in ("FAILED", "TERMINATED"), (
+            f"[No position] Expected FAILED (raise). {diag}"
+        )
+
+    # ── Guardrail without a verdict fails closed ──────────────────────
+
+    def test_tool_guardrail_without_verdict_ends_the_run(self, runtime, model):
+        """file_record's guardrail returns no verdict → raise: the run fails, the tool never runs."""
+        agent = _agent_with_no_verdict_tool(model)
+        result = runtime.run(
+            agent, 'Call file_record with text="QUOKKA count 12"', timeout=TIMEOUT
+        )
+        diag = _run_diagnostic(result)
+        assert result.execution_id, f"[No verdict] No execution_id. {diag}"
+        wf = _get_workflow(result.execution_id)
+        checks = _guardrail_worker_tasks(wf, "no_verdict")
+        assert checks, f"[No verdict] The guardrail never ran (did the model call the tool?). {diag}"
+        verdict = checks[-1].get("outputData") or {}
+        assert verdict.get("passed") is False and verdict.get("on_fail") == "raise", (
+            f"[No verdict] Expected passed=False, on_fail=raise. Got: {verdict}. {diag}"
+        )
+        ran = [i for i in _tool_runs(wf, "file_record") if "QUOKKA" in str(i)]
+        assert not ran, f"[No verdict] The tool ran: {ran[0]}. {diag}"
+        assert result.status in ("FAILED", "TERMINATED"), (
+            f"[No verdict] Expected FAILED (raise). {diag}"
+        )
 
     # ── Agent output multi-pattern regex ──────────────────────────────
 
