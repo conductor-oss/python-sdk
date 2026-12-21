@@ -139,3 +139,57 @@ class TestSystemWorkerNamePrefixing:
             f"System worker names without agent prefix: {system_names}. "
             "All system workers must start with the agent name."
         )
+
+
+def _no_pii(content):
+    from conductor.ai.agents.guardrail import GuardrailResult
+
+    return GuardrailResult(passed="@" not in content, message="no emails")
+
+
+class TestCustomGuardrailWorkerNames:
+    """A custom guardrail runs under its own name, the taskName that the
+    serializer sends. The server schedules that task. No compile path
+    schedules the combined ``{agent}_output_guardrail`` task, so the SDK no
+    longer registers a worker for it (CCOR-13879)."""
+
+    @staticmethod
+    def _agent():
+        from conductor.ai.agents import Agent
+        from conductor.ai.agents.guardrail import Guardrail
+
+        return Agent(
+            name="bot",
+            model="openai/gpt-4o",
+            guardrails=[Guardrail(func=_no_pii, name="no_pii", on_fail="retry")],
+        )
+
+    def test_serialized_task_name_is_the_guardrail_name(self):
+        from conductor.ai.agents.config_serializer import AgentConfigSerializer
+
+        config = AgentConfigSerializer().serialize(self._agent())
+        assert config["guardrails"][0]["taskName"] == "no_pii"
+
+    def test_collected_worker_names_have_no_combined_guardrail(self):
+        from conductor.ai.agents.runtime.runtime import AgentRuntime
+
+        names = AgentRuntime.__new__(AgentRuntime)._collect_worker_names(self._agent())
+        assert "no_pii" in names
+        assert "bot_output_guardrail" not in names
+
+    def test_registration_creates_one_worker_per_guardrail(self, monkeypatch):
+        from conductor.ai.agents.guardrail import Guardrail
+        from conductor.ai.agents.runtime.runtime import AgentRuntime
+
+        registered = []
+
+        def fake_worker_task(**kwargs):
+            registered.append(kwargs["task_definition_name"])
+            return lambda fn: fn
+
+        monkeypatch.setattr("conductor.client.worker.worker_task.worker_task", fake_worker_task)
+        runtime = AgentRuntime.__new__(AgentRuntime)
+        runtime._register_guardrail_worker(
+            "bot", [Guardrail(func=_no_pii, name="no_pii", on_fail="retry")]
+        )
+        assert registered == ["no_pii"]

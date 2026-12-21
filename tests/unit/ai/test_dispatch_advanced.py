@@ -295,122 +295,71 @@ class TestFrameworkCallableCompatibility:
         }
 
 
-# ── Guardrail integration with make_tool_worker ────────────────────────
+# ── Tool guardrails run on the server, not in the tool worker ─────────
 
 
-class _MockGuardrail:
-    """Minimal guardrail mock for testing make_tool_worker guardrail paths."""
+def _redact_everything(content):
+    from conductor.ai.agents.guardrail import GuardrailResult
 
-    def __init__(self, position, on_fail, passed=True, message="", fixed_output=None):
-        self.position = position
-        self.on_fail = on_fail
-        self.name = "mock_guard"
-        self._passed = passed
-        self._message = message
-        self._fixed_output = fixed_output
+    return GuardrailResult(passed=False, message="redacted", fixed_output="[REDACTED]")
 
-    def check(self, content):
-        from conductor.ai.agents.guardrail import GuardrailResult
 
-        return GuardrailResult(
-            passed=self._passed,
-            message=self._message,
-            fixed_output=self._fixed_output,
+def _guarded_echo_func(text: str) -> str:
+    return f"echo: {text}"
+
+
+class TestToolWorkerLeavesGuardrailsToTheServer:
+    """The server checks tool guardrails: input (or no position) on the call
+    before the tool runs, output on the result (conductor-oss/conductor#2049).
+
+    The tool worker used to check them again (spec M15). That ran each
+    guardrail twice, without the server's retry budget or human review, and
+    the server never saw the verdict. Now the worker runs the tool and
+    returns its result (spec D11, CCOR-13879).
+    """
+
+    @staticmethod
+    def _registered_worker(monkeypatch, tool_obj, tool_name):
+        from conductor.ai.agents.runtime.tool_registry import ToolRegistry
+
+        captured = {}
+
+        def fake_worker_task(**kwargs):
+            def register(fn):
+                captured[kwargs["task_definition_name"]] = fn
+                return fn
+
+            return register
+
+        monkeypatch.setattr("conductor.client.worker.worker_task.worker_task", fake_worker_task)
+        ToolRegistry().register_tool_workers([tool_obj], agent_name="agent")
+        return captured[tool_name]
+
+    def test_worker_runs_the_tool_and_returns_its_result(self, monkeypatch):
+        from conductor.ai.agents.guardrail import Guardrail, RegexGuardrail
+        from conductor.ai.agents.tool import tool
+
+        guarded_echo = tool(
+            _guarded_echo_func,
+            name="guarded_echo",
+            guardrails=[
+                RegexGuardrail(
+                    patterns=[r"FORBIDDEN"], name="no_forbidden", position="input", on_fail="raise"
+                ),
+                Guardrail(
+                    func=_redact_everything, name="redact", position="output", on_fail="fix"
+                ),
+            ],
         )
+        worker = self._registered_worker(monkeypatch, guarded_echo, "guarded_echo")
 
+        result = worker(_make_task(input_data={"text": "FORBIDDEN word"}))
 
-class TestMakeToolWorkerGuardrails:
-    """Test guardrail integration in make_tool_worker."""
-
-    def test_pre_guardrail_blocks_with_raise(self):
-        guard = _MockGuardrail(position="input", on_fail="raise", passed=False, message="bad input")
-
-        def my_tool(x: str) -> str:
-            return x
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task(input_data={"x": "hello"}))
-        # Raise guardrails now return FAILED TaskResult
-        assert result.status == "FAILED"
-        assert "blocked execution" in result.reason_for_incompletion
-
-    def test_pre_guardrail_blocks_with_error_dict(self):
-        guard = _MockGuardrail(position="input", on_fail="retry", passed=False, message="bad input")
-
-        def my_tool(x: str) -> str:
-            return x
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task(input_data={"x": "hello"}))
         assert result.status == "COMPLETED"
-        assert result.output_data["blocked"] is True
-        assert "Blocked by guardrail" in result.output_data["error"]
+        assert result.output_data == {"result": "echo: FORBIDDEN word"}
 
-    def test_pre_guardrail_passes(self):
-        guard = _MockGuardrail(position="input", on_fail="raise", passed=True)
-
-        def my_tool(x: str) -> str:
-            return x.upper()
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task(input_data={"x": "hello"}))
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"result": "HELLO"}
-
-    def test_post_guardrail_fix_replaces_result(self):
-        guard = _MockGuardrail(
-            position="output",
-            on_fail="fix",
-            passed=False,
-            message="needs fix",
-            fixed_output="FIXED",
-        )
-
-        def my_tool() -> str:
-            return "original"
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task())
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"result": "FIXED"}
-
-    def test_post_guardrail_raise(self):
-        guard = _MockGuardrail(
-            position="output", on_fail="raise", passed=False, message="bad output"
-        )
-
-        def my_tool() -> str:
-            return "original"
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task())
-        assert result.status == "FAILED"
-        assert "failed" in result.reason_for_incompletion.lower()
-
-    def test_post_guardrail_sanitize(self):
-        guard = _MockGuardrail(
-            position="output", on_fail="retry", passed=False, message="unsafe output"
-        )
-
-        def my_tool() -> str:
-            return "original"
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task())
-        assert result.status == "COMPLETED"
-        assert result.output_data["blocked"] is True
-        assert "blocked by guardrail" in result.output_data["error"].lower()
-
-    def test_post_guardrail_passes(self):
-        guard = _MockGuardrail(position="output", on_fail="raise", passed=True)
-
-        def my_tool() -> dict:
-            return {"key": "value"}
-
-        wrapper = make_tool_worker(my_tool, "guarded", guardrails=[guard])
-        result = wrapper(_make_task())
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"key": "value"}
+    def test_make_tool_worker_takes_no_guardrails(self):
+        assert "guardrails" not in inspect.signature(make_tool_worker).parameters
 
 
 class TestNeedsContext:

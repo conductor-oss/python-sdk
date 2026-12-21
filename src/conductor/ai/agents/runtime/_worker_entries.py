@@ -338,21 +338,20 @@ class ToolWorkerEntry:
     because the parent's ``_dispatch`` registries are empty in spawn children.
     """
 
-    def __init__(self, tool_name, fn_ref=None, fn_direct=None, guardrails=None,
+    def __init__(self, tool_name, fn_ref=None, fn_direct=None,
                  credential_names=None, framework_callable=False):
         if (fn_ref is None) == (fn_direct is None):
             raise ValueError("exactly one of fn_ref/fn_direct is required")
         self.tool_name = tool_name
         self.fn_ref = fn_ref
         self.fn_direct = fn_direct
-        self.guardrails = guardrails
         self.credential_names = list(credential_names) if credential_names else []
         # Carried explicitly: the parent sets _conductor_agent_framework_callable on
         # the function object, which a spawn child's re-imported copy lacks.
         self.framework_callable = framework_callable
 
     @classmethod
-    def for_callable(cls, fn, tool_name, guardrails=None, credential_names=None):
+    def for_callable(cls, fn, tool_name, credential_names=None):
         """Build an entry for *fn*, preferring by-reference transport.
 
         Falls back to direct transport for picklable callables (instances,
@@ -363,10 +362,10 @@ class ToolWorkerEntry:
         try:
             ref = FunctionRef.of(fn)
         except SpawnSafetyError:
-            entry = cls(tool_name, fn_direct=fn, guardrails=guardrails,
+            entry = cls(tool_name, fn_direct=fn,
                         credential_names=credential_names, framework_callable=framework)
         else:
-            entry = cls(tool_name, fn_ref=ref, guardrails=guardrails,
+            entry = cls(tool_name, fn_ref=ref,
                         credential_names=credential_names, framework_callable=framework)
         # Introspection compatibility (logging etc.). Plain string INSTANCE
         # attrs — unlike the old wrapper's reassigned function identity, these
@@ -388,7 +387,6 @@ class ToolWorkerEntry:
             task,
             tool_name=self.tool_name,
             tool_func=self._target(),
-            guardrails=self.guardrails,
             credential_names=self.credential_names,
             framework_callable=self.framework_callable,
         )
@@ -440,7 +438,13 @@ def _stringify_content(content) -> str:
 
 
 class GuardrailEntry:
-    """One output guardrail (was ``guardrail_worker``)."""
+    """The worker of one custom guardrail (was ``guardrail_worker``).
+
+    The server schedules it under the guardrail's name, for an agent's answer, a
+    tool call or a tool result. ``iteration`` is the retry count of this
+    guardrail: a retry at ``max_retries`` becomes raise, and so does a fix
+    without a fixed output.
+    """
 
     def __init__(self, func, name, on_fail, max_retries):
         self.func_t = wrap_callable(func)
@@ -453,7 +457,23 @@ class GuardrailEntry:
 
         try:
             result = await _call_user_fn(unwrap_callable(self.func_t), content_str)
-            if not result.passed:
+            passed = getattr(result, "passed", None)
+            if not isinstance(passed, bool):
+                # No verdict: fail closed, as the server does for its own guardrail
+                # scripts (spec D10, CCOR-13879). A truthy value such as "false" must
+                # not pass, and a retry would get the same answer.
+                return {
+                    "passed": False,
+                    "message": (
+                        f"Guardrail '{self.name}' returned no verdict: "
+                        "its result has no boolean passed field"
+                    ),
+                    "on_fail": "raise",
+                    "fixed_output": None,
+                    "guardrail_name": self.name,
+                    "should_continue": False,
+                }
+            if not passed:
                 on_fail = self.on_fail
                 fixed_output = getattr(result, "fixed_output", None)
                 if on_fail == "retry" and iteration >= self.max_retries:
@@ -494,33 +514,6 @@ class GuardrailEntry:
         failure = await self._check(_stringify_content(content), iteration)
         if failure is not None:
             return failure
-        return {
-            "passed": True,
-            "message": "",
-            "on_fail": "pass",
-            "fixed_output": None,
-            "guardrail_name": "",
-            "should_continue": False,
-        }
-
-
-class CombinedGuardrailEntry:
-    """All of an agent's output guardrails in order (was ``combined_guardrail_worker``)."""
-
-    def __init__(self, guardrails):
-        self.entries = [
-            GuardrailEntry(g.func, g.name, g.on_fail, g.max_retries) for g in guardrails
-        ]
-
-    async def __call__(self, content: object = None, iteration: int = 0) -> object:
-        from conductor.ai.agents.runtime.runtime import _resolve_loop_iteration
-
-        iteration = _resolve_loop_iteration(iteration)
-        content_str = _stringify_content(content)
-        for entry in self.entries:
-            failure = await entry._check(content_str, iteration)
-            if failure is not None:
-                return failure
         return {
             "passed": True,
             "message": "",

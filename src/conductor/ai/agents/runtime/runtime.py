@@ -1271,10 +1271,9 @@ class AgentRuntime:
             and not isinstance(g, (RegexGuardrail, LLMGuardrail))
             and g.func is not None
         ]
-        if custom_guardrails:
-            names.add(f"{agent.name}_output_guardrail")
-            for g in custom_guardrails:
-                names.add(g.name)
+        # Each one runs under its own name, the taskName the serializer sends.
+        for g in custom_guardrails:
+            names.add(g.name)
 
         # stop_when / termination
         if agent.stop_when and callable(agent.stop_when):
@@ -1412,12 +1411,9 @@ class AgentRuntime:
             and not isinstance(g, (RegexGuardrail, LLMGuardrail))
             and g.func is not None
         ]
-        if custom_guardrails:
-            # Check if any guardrail worker is needed by the server
-            needed_guardrails = [g for g in custom_guardrails if _server_needs(g.name)]
-            combined_name = f"{agent.name}_output_guardrail"
-            if needed_guardrails or _server_needs(combined_name):
-                self._register_guardrail_worker(agent.name, custom_guardrails, domain=domain)
+        # Each one runs under its own name, the taskName the serializer sends.
+        if any(_server_needs(g.name) for g in custom_guardrails):
+            self._register_guardrail_worker(agent.name, custom_guardrails, domain=domain)
 
         # 3. stop_when
         if agent.stop_when and callable(agent.stop_when):
@@ -1586,43 +1582,16 @@ class AgentRuntime:
     def _register_guardrail_worker(
         self, agent_name: str, guardrails: list, domain: "Optional[str]" = None
     ) -> None:
-        """Register guardrail workers for custom function guardrails.
+        """Register one worker for each custom function guardrail.
 
-        For server-side compilation, each custom guardrail is compiled as
-        a separate SIMPLE task using the guardrail's name as the task
-        definition name.  For local compilation, all custom guardrails
-        are combined into one worker (``{agent_name}_output_guardrail``).
-
-        We register both patterns so both compile paths work.
+        The server compiles each custom guardrail as a SIMPLE task named after
+        the guardrail (``GuardrailCompiler.compileCustomGuardrail`` uses the
+        taskName that the serializer sends, the guardrail's name). No compile
+        path schedules a combined ``{agent_name}_output_guardrail`` task, so
+        there is no combined worker (CCOR-13879).
         """
-        from conductor.client.worker.worker_task import worker_task
-
-        # Register individual guardrail workers (server compile path).
-        # The server compiler uses guardrail.name as the task definition
-        # name (see GuardrailCompiler.compileCustomGuardrail).
         for g in guardrails:
             self._register_single_guardrail_worker(g, domain=domain)
-
-        # Also register the combined worker (local compile path).
-        task_name = f"{agent_name}_output_guardrail"
-
-        from conductor.ai.agents.runtime._worker_entries import (
-            CombinedGuardrailEntry,
-            probe_spawn_safety,
-        )
-
-        worker_fn = CombinedGuardrailEntry(guardrails)
-        worker_fn.__annotations__ = {"content": object, "iteration": int, "return": object}
-        probe_spawn_safety(worker_fn, task_name, group="system")
-        worker_task(
-            task_definition_name=task_name,
-            task_def=_default_task_def(task_name),
-            register_task_def=True,
-            overwrite_task_def=True,
-            domain=domain,
-            thread_count=_SYSTEM_WORKER_THREADS,
-            lease_extend_enabled=True,
-        )(worker_fn)
 
     def _register_single_guardrail_worker(self, guardrail, domain: "Optional[str]" = None) -> None:
         """Register a single guardrail function as a worker.
@@ -2605,7 +2574,13 @@ class AgentRuntime:
     # ── Input guardrail pre-flight ─────────────────────────────────
 
     def _check_input_guardrails(self, agent: Agent, prompt: str) -> str:
-        """Run input guardrails before execution.
+        """Run the agent's ``position="input"`` guardrails on the prompt, before the run starts.
+
+        The server does not run agent-level input guardrails yet (it drops them
+        without an error), so this is the only place they run. It stays until
+        the server runs them (CCOR-13886). Tool guardrails are not checked here:
+        the server checks them. A guardrail without a position is not an input
+        guardrail: on an agent, it checks the answer.
 
         Returns the (possibly modified) prompt.  Raises :class:`ValueError`
         for ``on_fail="raise"`` failures.

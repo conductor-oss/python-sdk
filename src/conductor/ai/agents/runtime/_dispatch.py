@@ -264,14 +264,18 @@ def _resolve_annotations_in_place(tool_func) -> None:
             pass
 
 
-def make_tool_worker(tool_func, tool_name, guardrails=None, tool_def=None, credential_names=None):
+def make_tool_worker(tool_func, tool_name, tool_def=None, credential_names=None):
     """Create a spawn-safe Conductor worker for a @tool function.
 
     Returns a picklable ``ToolWorkerEntry`` (module-level class instance) —
     NOT a closure. Under the ``spawn`` start method every worker is pickled
     at ``Process.start()``, so the entry carries everything the tool needs
-    (function reference, guardrails, credential names) as instance state;
+    (function reference, credential names) as instance state;
     parent-populated module registries are empty in spawn children.
+
+    The worker does not check the tool's guardrails: the server checks them,
+    on the call before the tool runs and on the result after it ran
+    (conductor-oss/conductor#2049; spec D11, CCOR-13879).
 
     Credential-name priority is resolved here, at registration:
     explicit *credential_names* (framework-extracted tools) > *tool_def*
@@ -297,17 +301,15 @@ def make_tool_worker(tool_func, tool_name, guardrails=None, tool_def=None, crede
     # No probe here: this factory is also used for in-process execution (and
     # directly by tests). The spawn probe runs at the worker_task registration
     # sites, where crossing a process boundary becomes real.
-    return ToolWorkerEntry.for_callable(
-        tool_func, tool_name, guardrails=guardrails, credential_names=creds
-    )
+    return ToolWorkerEntry.for_callable(tool_func, tool_name, credential_names=creds)
 
 
-def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_names=None,
+def run_tool_task(task, *, tool_name, tool_func, credential_names=None,
                   framework_callable=False):
     """Execute one tool task — the module-level body behind ``ToolWorkerEntry``.
 
     Maps the task's ``inputParameters`` to the tool function's arguments,
-    injects ``ToolContext``/credentials, and applies guardrails. On failure
+    and injects ``ToolContext``/credentials. On failure
     the returned ``TaskResult`` is marked FAILED (terminal for
     ``TerminalToolError``). Runs in the worker child process; must not rely
     on parent-populated registries beyond best-effort fallbacks.
@@ -352,23 +354,6 @@ def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_nam
             )
             kwargs["context"] = ctx
 
-        # Pre-execution guardrails: check input parameters
-        if guardrails:
-            input_str = json.dumps(kwargs, default=str)
-            for guard in guardrails:
-                if guard.position == "input":
-                    check_result = guard.check(input_str)
-                    if not check_result.passed:
-                        if guard.on_fail == "raise":
-                            raise ValueError(
-                                f"Tool guardrail '{guard.name}' blocked execution: "
-                                f"{check_result.message}"
-                            )
-                        return {
-                            "error": f"Blocked by guardrail '{guard.name}': {check_result.message}",
-                            "blocked": True,
-                        }
-
         call_kwargs = kwargs
         if _is_framework_callable(tool_func):
             call_kwargs = _normalize_framework_kwargs(kwargs)
@@ -379,28 +364,6 @@ def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_nam
 
         # Validate result is JSON-serializable before proceeding
         _validate_serializable(tool_name, result)
-
-        # Post-execution guardrails: check tool result
-        if guardrails:
-            result_str = json.dumps(result) if not isinstance(result, str) else result
-            for guard in guardrails:
-                if guard.position == "output":
-                    check_result = guard.check(result_str)
-                    if not check_result.passed:
-                        if guard.on_fail == "fix" and check_result.fixed_output is not None:
-                            result = check_result.fixed_output
-                            result_str = (
-                                json.dumps(result) if not isinstance(result, str) else result
-                            )
-                        elif guard.on_fail == "raise":
-                            raise ValueError(
-                                f"Tool guardrail '{guard.name}' failed: {check_result.message}"
-                            )
-                        else:
-                            result = {
-                                "error": f"Output blocked by guardrail '{guard.name}': {check_result.message}",
-                                "blocked": True,
-                            }
 
         # Capture ToolContext.state mutations for server-side persistence
         if ctx is not None and ctx.state:

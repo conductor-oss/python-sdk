@@ -9,7 +9,13 @@ import pickle
 
 import pytest
 
-from conductor.ai.agents.guardrail import Guardrail, OnFail, Position, RegexGuardrail
+from conductor.ai.agents.guardrail import (
+    Guardrail,
+    GuardrailResult,
+    OnFail,
+    Position,
+    RegexGuardrail,
+)
 from conductor.ai.agents.runtime import _worker_entries as we
 from conductor.ai.agents.runtime._worker_entries import (
     FunctionRef,
@@ -290,14 +296,6 @@ class TestGuardrailSpawnTransport:
         assert clone.check("has MARKER").passed is False
         assert clone.check("clean").passed is True
 
-    def test_tool_entry_with_guardrail_pickles(self):
-        # The exact suite8 shape: @guardrail func attached to a tool worker.
-        entry = ToolWorkerEntry.for_callable(
-            helpers.plain_sample, "safe_query", guardrails=[self._guard()]
-        )
-        clone = pickle.loads(pickle.dumps(entry))
-        assert clone.guardrails[0].check("MARKER!").passed is False
-
     def test_regex_guardrail_bound_method_still_pickles(self):
         rg = RegexGuardrail(patterns=[r"foo"], name="no_foo", message="no foo")
         clone = pickle.loads(pickle.dumps(rg))
@@ -378,6 +376,78 @@ class TestCodeExecutionEntrySpawn:
 
 
 # ── System worker entries (Group B) ──────────────────────────────────────
+
+
+def _no_passed_field(content):
+    return {"message": "looks fine"}
+
+
+def _returns_none(content):
+    return None
+
+
+def _text_verdict(content):
+    return GuardrailResult(passed="false", message="text verdict")
+
+
+def _none_verdict(content):
+    return GuardrailResult(passed=None, message="no verdict")
+
+
+def _always_fails(content):
+    return GuardrailResult(passed=False, message="rejected")
+
+
+def _always_passes(content):
+    return GuardrailResult(passed=True)
+
+
+class TestGuardrailEntryVerdict:
+    """The worker of a custom guardrail fails closed without a boolean verdict.
+
+    A result without a boolean ``passed`` ends the run with ``raise``, as the
+    server does for its own guardrail scripts (spec D10, CCOR-13879). A truthy
+    value such as ``"false"`` must not pass.
+    """
+
+    @staticmethod
+    def _run(fn, on_fail="retry", iteration=0):
+        import asyncio
+
+        from conductor.ai.agents.runtime._worker_entries import GuardrailEntry
+
+        entry = GuardrailEntry(fn, "verdict_check", on_fail, 3)
+        return asyncio.run(entry(content="some content", iteration=iteration))
+
+    @pytest.mark.parametrize("fn", [_no_passed_field, _returns_none, _text_verdict, _none_verdict])
+    def test_no_boolean_verdict_fails_closed_with_raise(self, fn):
+        out = self._run(fn)
+        assert out["passed"] is False
+        assert out["on_fail"] == "raise"
+        assert out["should_continue"] is False
+        assert "no verdict" in out["message"]
+
+    def test_failure_keeps_the_configured_retry(self):
+        out = self._run(_always_fails)
+        assert out == {
+            "passed": False,
+            "message": "rejected",
+            "on_fail": "retry",
+            "fixed_output": None,
+            "guardrail_name": "verdict_check",
+            "should_continue": True,
+        }
+
+    def test_retry_becomes_raise_at_max_retries(self):
+        out = self._run(_always_fails, iteration=3)
+        assert out["on_fail"] == "raise"
+        assert out["should_continue"] is False
+
+    def test_pass(self):
+        out = self._run(_always_passes)
+        assert out["passed"] is True
+        assert out["on_fail"] == "pass"
+        assert out["should_continue"] is False
 
 
 class TestSystemEntries:
