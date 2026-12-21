@@ -1,9 +1,26 @@
-"""Guardrails — input and output validation for agent responses.
+"""Guardrails — validation of agent answers, tool calls and tool results.
 
-Guardrails compile to Conductor worker tasks positioned before (input)
-or after (output) the LlmChatComplete task.  On failure with
-``on_fail="retry"``, the guardrail's message is appended to the
-conversation and the LLM is called again.
+The server runs every guardrail. What it checks depends on where the
+guardrail is attached and on its position:
+
+============  ===================================  ==================================  ============
+Attached to   ``"input"``                          ``"output"``                        Not set
+============  ===================================  ==================================  ============
+An agent      the prompt (client-side, see below)  the agent's answer                  ``"output"``
+A tool        the tool call, before the tool runs  the tool's result, after it ran     ``"input"``
+============  ===================================  ==================================  ============
+
+Leave the position unset unless you mean one of these: the SDK then sends no
+position, and the server picks it by where the guardrail is attached. A tool
+guardrail with ``"output"`` runs after the tool's side effects, so it cannot
+stop them. Servers before conductor-oss/conductor#2049 checked every tool
+guardrail on the call, whatever its position.
+
+The server does not run agent-level ``"input"`` guardrails yet. This SDK checks
+them on the client before it starts the run (``AgentRuntime``).
+
+On failure with ``on_fail="retry"``, the guardrail's message goes back to the
+model, and the model gets another turn.
 
 Specialised guardrails:
 
@@ -119,9 +136,11 @@ class Guardrail:
             (the underlying function and name are extracted automatically).
             If ``None`` and *name* is provided, the guardrail is treated as
             an **external** reference to a worker running elsewhere.
-        position: Where the guardrail runs — ``"input"`` or ``"output"``.
-            Accepts :class:`Position` enum values or plain strings.
-            Default ``"output"``.
+        position: What the guardrail checks — ``"input"``, ``"output"`` or
+            ``None`` (see the module docstring). Accepts :class:`Position`
+            enum values or plain strings. Default ``None``: the SDK sends no
+            position, and the server picks it by where the guardrail is
+            attached.
         on_fail: What to do when the guardrail fails.  Accepts
             :class:`OnFail` enum values or plain strings.  Default
             ``"raise"``.
@@ -133,7 +152,7 @@ class Guardrail:
     def __init__(
         self,
         func: Optional[Callable[[str], GuardrailResult]] = None,
-        position: Union[str, Position] = Position.OUTPUT,
+        position: Optional[Union[str, Position]] = None,
         on_fail: Union[str, OnFail] = OnFail.RAISE,
         name: Optional[str] = None,
         max_retries: int = 3,
@@ -145,14 +164,17 @@ class Guardrail:
             if name is None:
                 name = gd.name
 
-        if position not in ("input", "output"):
-            raise ValueError(f"Invalid position {position!r}. Must be 'input' or 'output'")
+        if position is not None and position not in ("input", "output"):
+            raise ValueError(
+                f"Invalid position {position!r}. Must be 'input', 'output' or None"
+            )
         if on_fail not in _VALID_ON_FAIL:
             raise ValueError(f"Invalid on_fail {on_fail!r}. Must be one of {_VALID_ON_FAIL}")
         if on_fail == "human" and position == "input":
             raise ValueError(
-                "on_fail='human' is only valid for position='output' "
-                "(input guardrails are client-side and cannot pause a workflow)"
+                "on_fail='human' is only valid for position='output' or no position "
+                "(an agent's input guardrails run on the client and cannot pause a "
+                "workflow; for a human review of a tool call, leave the position unset)"
             )
         if func is None and name is None:
             raise ValueError(
@@ -225,7 +247,8 @@ class RegexGuardrail(Guardrail):
         patterns: A single regex string or a list of regex strings.
         mode: ``"block"`` (default) — fail if any pattern matches.
             ``"allow"`` — fail if NO pattern matches.
-        position: ``"input"`` or ``"output"``.
+        position: ``"input"``, ``"output"`` or ``None`` (default; see
+            :class:`Guardrail`).
         on_fail: ``"retry"`` or ``"raise"``.
         name: Optional guardrail name.
         message: Custom failure message.  Defaults to an auto-generated one.
@@ -253,7 +276,7 @@ class RegexGuardrail(Guardrail):
         patterns: Union[str, List[str]],
         *,
         mode: str = "block",
-        position: Union[str, Position] = Position.OUTPUT,
+        position: Optional[Union[str, Position]] = None,
         on_fail: Union[str, OnFail] = OnFail.RAISE,
         name: Optional[str] = None,
         message: Optional[str] = None,
@@ -312,7 +335,8 @@ class LLMGuardrail(Guardrail):
     Args:
         model: LLM model in ``"provider/model"`` format.
         policy: A description of what the guardrail should check for.
-        position: ``"input"`` or ``"output"``.
+        position: ``"input"``, ``"output"`` or ``None`` (default; see
+            :class:`Guardrail`).
         on_fail: ``"retry"`` or ``"raise"``.
         name: Optional guardrail name.
 
@@ -330,7 +354,7 @@ class LLMGuardrail(Guardrail):
         model: str,
         policy: str,
         *,
-        position: Union[str, Position] = Position.OUTPUT,
+        position: Optional[Union[str, Position]] = None,
         on_fail: Union[str, OnFail] = OnFail.RAISE,
         name: Optional[str] = None,
         max_retries: int = 3,
@@ -386,11 +410,12 @@ class LLMGuardrail(Guardrail):
                     "Install it with: pip install litellm",
                 )
 
-            # Parse the JSON response
+            # Parse the JSON response. Only the boolean true passes, as on the
+            # server: "false" as text, or no "passed" at all, fails.
             try:
                 data = _json.loads(result_text)
                 return GuardrailResult(
-                    passed=bool(data.get("passed", False)),
+                    passed=data.get("passed") is True,
                     message=str(data.get("reason", "")),
                 )
             except (_json.JSONDecodeError, AttributeError):

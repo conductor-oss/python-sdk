@@ -68,8 +68,9 @@ class ToolRegistry:
 
         for td in tool_defs:
             if td.func is not None and td.tool_type in ("worker", "cli"):
-                guardrails = td.guardrails if td.guardrails else None
-                wrapper = make_tool_worker(td.func, td.name, guardrails=guardrails, tool_def=td)
+                # The server checks the tool's guardrails (on the call and on the
+                # result), so the worker only runs the tool.
+                wrapper = make_tool_worker(td.func, td.name, tool_def=td)
                 # Fail fast (with the offender named) if this worker can't
                 # cross the spawn process boundary — see idea-5 spawn safety.
                 probe_spawn_safety(wrapper, td.name, group="tools")

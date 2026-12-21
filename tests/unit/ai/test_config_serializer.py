@@ -101,6 +101,55 @@ class TestAgentConfigSerializer:
         assert g["mode"] == "block"
         assert g["onFail"] == "retry"
 
+    def test_serialize_guardrail_without_position_omits_the_field(self):
+        """No position: the field is left out, not sent as null (CCOR-13879).
+
+        The server picks the position by where the guardrail is attached: on a
+        tool, no position checks the call; on an agent, it checks the answer. An
+        older server drops an agent guardrail whose position is null.
+        """
+        from conductor.ai.agents.agent import Agent
+        from conductor.ai.agents.guardrail import RegexGuardrail
+        from conductor.ai.agents.tool import tool
+
+        @tool(guardrails=[RegexGuardrail(patterns=[r"x"], name="call_check")])
+        def lookup(q: str) -> str:
+            """Look something up."""
+            return q
+
+        agent = Agent(
+            name="test",
+            model="openai/gpt-4o",
+            tools=[lookup],
+            guardrails=[RegexGuardrail(patterns=[r"y"], name="answer_check")],
+        )
+        config = self.serializer.serialize(agent)
+
+        assert "position" not in config["guardrails"][0]
+        tool_config = next(t for t in config["tools"] if t["name"] == "lookup")
+        assert "position" not in tool_config["guardrails"][0]
+
+    def test_serialize_guardrail_with_position_sends_it(self):
+        from conductor.ai.agents.agent import Agent
+        from conductor.ai.agents.guardrail import Position, RegexGuardrail
+        from conductor.ai.agents.tool import tool
+
+        @tool(
+            guardrails=[
+                RegexGuardrail(patterns=[r"x"], name="call_check", position=Position.INPUT),
+                RegexGuardrail(patterns=[r"x"], name="result_check", position="output"),
+            ]
+        )
+        def lookup(q: str) -> str:
+            """Look something up."""
+            return q
+
+        agent = Agent(name="test", model="openai/gpt-4o", tools=[lookup])
+        config = self.serializer.serialize(agent)
+
+        tool_config = next(t for t in config["tools"] if t["name"] == "lookup")
+        assert [g["position"] for g in tool_config["guardrails"]] == ["input", "output"]
+
     def test_serialize_guardrails_llm(self):
         """LLMGuardrail serializes with model and policy."""
         from conductor.ai.agents.agent import Agent

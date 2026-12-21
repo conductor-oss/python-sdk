@@ -56,6 +56,11 @@ class CliConfig:
         timeout: Maximum execution time in seconds (default ``30``).
         working_dir: Default working directory for commands.
         allow_shell: Config-level gate: can the LLM use ``shell=True``?
+        guardrails: Guardrails for the ``run_command`` tool. The server checks
+            them on the tool: position ``"input"`` (or none) checks each call
+            before the command runs, ``"output"`` checks the command's result.
+            A guardrail on the agent checks the agent's answer instead, so it
+            never blocks a command.
     """
 
     enabled: bool = True
@@ -63,6 +68,7 @@ class CliConfig:
     timeout: int = 30
     working_dir: Optional[str] = None
     allow_shell: bool = False
+    guardrails: List[Any] = field(default_factory=list)
 
 
 # ── Validation ─────────────────────────────────────────────────────────
@@ -237,6 +243,7 @@ def _make_cli_tool(
     working_dir: Optional[str] = None,
     allow_shell: bool = False,
     agent_name: Optional[str] = None,
+    guardrails: Optional[List[Any]] = None,
 ) -> Any:
     """Create a ``@tool``-decorated ``run_command`` tool.
 
@@ -268,5 +275,7 @@ def _make_cli_tool(
         " issue_number, pr_url, commit_sha."
     )
     run_command._tool_def.description = desc
+    if guardrails:
+        run_command._tool_def.guardrails = list(guardrails)
 
     return run_command

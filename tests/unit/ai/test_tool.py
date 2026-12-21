@@ -679,59 +679,6 @@ class TestAgentToolRetryConfig:
 # ── P1-A / P3-A: Dispatch advanced tests ──────────────────────────────
 
 
-class TestDispatchFixThenCheck:
-    """Test that fix-then-check recomputes result_str for subsequent guardrails."""
-
-    def test_fix_then_check_uses_fixed_content(self):
-        """When first guardrail fixes output, second guardrail checks the fixed version."""
-        from conductor.ai.agents.guardrail import Guardrail, GuardrailResult
-        from conductor.ai.agents.runtime._dispatch import make_tool_worker
-
-        def fix_guardrail(content: str) -> GuardrailResult:
-            if "bad" in content:
-                return GuardrailResult(
-                    passed=False,
-                    message="Contains bad word",
-                    fixed_output=content.replace("bad", "good"),
-                )
-            return GuardrailResult(passed=True)
-
-        def validate_guardrail(content: str) -> GuardrailResult:
-            if "bad" in content:
-                return GuardrailResult(passed=False, message="Still contains bad word")
-            return GuardrailResult(passed=True)
-
-        g1 = Guardrail(func=fix_guardrail, on_fail="fix", position="output", name="fixer")
-        g2 = Guardrail(
-            func=validate_guardrail, on_fail="raise", position="output", name="validator"
-        )
-
-        def my_tool() -> str:
-            return "this is bad content"
-
-        wrapper = make_tool_worker(my_tool, "my_tool", guardrails=[g1, g2])
-        # Without the fix, g2 would see "bad" and raise.
-        # With the fix, g1 replaces "bad" with "good", g2 sees "good" and passes.
-        result = wrapper(_make_task())
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"result": "this is good content"}
-
-    def test_fix_returns_fixed_output(self):
-        """A single fix guardrail returns the fixed output."""
-        from conductor.ai.agents.guardrail import Guardrail, GuardrailResult
-        from conductor.ai.agents.runtime._dispatch import make_tool_worker
-
-        def fix_it(content: str) -> GuardrailResult:
-            return GuardrailResult(passed=False, message="fixing", fixed_output="FIXED")
-
-        g = Guardrail(func=fix_it, on_fail="fix", position="output", name="fixer")
-
-        wrapper = make_tool_worker(lambda: "original", "test_tool", guardrails=[g])
-        result = wrapper(_make_task())
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"result": "FIXED"}
-
-
 class TestCircuitBreaker:
     """Test circuit breaker enforcement."""
 
@@ -798,70 +745,6 @@ class TestCircuitBreaker:
 
         # Cleanup
         _tool_error_counts.pop("err_test", None)
-
-
-class TestInputGuardrailDispatch:
-    """Test pre-execution guardrail dispatch behavior."""
-
-    def test_input_guardrail_blocks_execution(self):
-        """An input guardrail failure blocks tool execution."""
-        from conductor.ai.agents.guardrail import Guardrail, GuardrailResult
-        from conductor.ai.agents.runtime._dispatch import make_tool_worker
-
-        call_count = 0
-
-        def my_tool(x: str) -> str:
-            nonlocal call_count
-            call_count += 1
-            return x
-
-        def block_input(content: str) -> GuardrailResult:
-            return GuardrailResult(passed=False, message="Blocked")
-
-        g = Guardrail(func=block_input, position="input", on_fail="raise", name="blocker")
-        wrapper = make_tool_worker(my_tool, "guarded_tool", guardrails=[g])
-
-        result = wrapper(_make_task(input_data={"x": "hello"}))
-        assert result.status == "FAILED"
-        assert "blocked execution" in result.reason_for_incompletion
-
-        assert call_count == 0  # Tool was never called
-
-    def test_input_guardrail_allows_when_passing(self):
-        """An input guardrail that passes allows tool execution."""
-        from conductor.ai.agents.guardrail import Guardrail, GuardrailResult
-        from conductor.ai.agents.runtime._dispatch import make_tool_worker
-
-        def my_tool(x: str) -> str:
-            return f"processed_{x}"
-
-        def allow_input(content: str) -> GuardrailResult:
-            return GuardrailResult(passed=True)
-
-        g = Guardrail(func=allow_input, position="input", on_fail="raise", name="allower")
-        wrapper = make_tool_worker(my_tool, "guarded_tool2", guardrails=[g])
-
-        result = wrapper(_make_task(input_data={"x": "hello"}))
-        assert result.status == "COMPLETED"
-        assert result.output_data == {"result": "processed_hello"}
-
-    def test_output_guardrail_raise_raises(self):
-        """An output guardrail with on_fail='raise' raises ValueError."""
-        from conductor.ai.agents.guardrail import Guardrail, GuardrailResult
-        from conductor.ai.agents.runtime._dispatch import make_tool_worker
-
-        def my_tool() -> str:
-            return "bad output"
-
-        def check_output(content: str) -> GuardrailResult:
-            return GuardrailResult(passed=False, message="Invalid output")
-
-        g = Guardrail(func=check_output, position="output", on_fail="raise", name="checker")
-        wrapper = make_tool_worker(my_tool, "raise_tool", guardrails=[g])
-
-        result = wrapper(_make_task())
-        assert result.status == "FAILED"
-        assert "guardrail" in result.reason_for_incompletion.lower()
 
 
 class TestCircuitBreakerReset:

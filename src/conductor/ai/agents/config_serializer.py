@@ -352,12 +352,14 @@ class AgentConfigSerializer:
         """Serialize a Guardrail to a GuardrailConfig dict."""
         from conductor.ai.agents.guardrail import LLMGuardrail, RegexGuardrail
 
-        result: Dict[str, Any] = {
-            "name": guardrail.name,
-            "position": guardrail.position,
-            "onFail": guardrail.on_fail,
-            "maxRetries": guardrail.max_retries,
-        }
+        result: Dict[str, Any] = {"name": guardrail.name}
+        # Without a position, send no field (not null): the server picks the
+        # position by where the guardrail is attached, and an older server
+        # drops an agent guardrail whose position is null.
+        if guardrail.position is not None:
+            result["position"] = guardrail.position
+        result["onFail"] = guardrail.on_fail
+        result["maxRetries"] = guardrail.max_retries
 
         if isinstance(guardrail, RegexGuardrail):
             result["guardrailType"] = "regex"

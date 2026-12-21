@@ -434,3 +434,55 @@ class TestAgentCliIntegration:
         agent = Agent(name="ops", model="openai/gpt-4o", cli_config=cfg)
         tool_names = [t._tool_def.name for t in agent.tools if hasattr(t, "_tool_def")]
         assert not any(n.endswith("_run_command") for n in tool_names)
+
+
+class TestCliConfigGuardrails:
+    """Guardrails for the CLI tool that cli_config creates (CCOR-13879).
+
+    The server checks a tool guardrail on the tool itself: position "input" (or
+    none) checks each call before the command runs. Guardrails on the agent
+    check the agent's answer, so they never block a command.
+    """
+
+    @staticmethod
+    def _agent(guardrails=None):
+        from conductor.ai.agents import Agent, CliConfig
+
+        kwargs = {"guardrails": guardrails} if guardrails is not None else {}
+        return Agent(
+            name="ops",
+            model="openai/gpt-4o",
+            cli_config=CliConfig(allowed_commands=["ls"], **kwargs),
+        )
+
+    @staticmethod
+    def _no_sudo():
+        from conductor.ai.agents import RegexGuardrail
+
+        return RegexGuardrail(
+            patterns=[r'"command"\s*:\s*"sudo\b'], name="no_sudo", position="input"
+        )
+
+    def test_cli_tool_gets_the_configured_guardrails(self):
+        from conductor.ai.agents.tool import get_tool_def
+
+        guard = self._no_sudo()
+        td = get_tool_def(self._agent([guard]).tools[-1])
+        assert td.name == "ops_run_command"
+        assert td.guardrails == [guard]
+
+    def test_cli_tool_has_no_guardrails_by_default(self):
+        from conductor.ai.agents.tool import get_tool_def
+
+        assert get_tool_def(self._agent().tools[-1]).guardrails == []
+
+    def test_guardrails_are_sent_on_the_tool_not_in_cli_config(self):
+        from conductor.ai.agents.config_serializer import AgentConfigSerializer
+
+        config = AgentConfigSerializer().serialize(self._agent([self._no_sudo()]))
+        tool_config = next(t for t in config["tools"] if t["name"] == "ops_run_command")
+        assert [(g["name"], g["position"]) for g in tool_config["guardrails"]] == [
+            ("no_sudo", "input")
+        ]
+        assert "guardrails" not in config["cliConfig"]
+        assert "guardrails" not in config

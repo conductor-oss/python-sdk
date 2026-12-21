@@ -54,7 +54,9 @@ class TestGuardrailCreation:
             return GuardrailResult(passed=True)
 
         guard = Guardrail(func=check)
-        assert guard.position == "output"
+        # No default position: the SDK sends none, and the server picks it by
+        # where the guardrail is attached (CCOR-13879).
+        assert guard.position is None
         assert guard.on_fail == "raise"
         assert guard.name == "check"
 
@@ -107,6 +109,19 @@ class TestGuardrailCreation:
                 on_fail="human",
                 position="input",
             )
+
+    def test_on_fail_human_without_position(self):
+        # On a tool, no position checks the call, and a human may review it.
+        guard = Guardrail(func=lambda c: GuardrailResult(passed=True), on_fail="human")
+        assert guard.position is None
+        assert guard.on_fail == "human"
+
+    def test_explicit_none_position(self):
+        guard = Guardrail(func=lambda c: GuardrailResult(passed=True), position=None)
+        assert guard.position is None
+
+    def test_regex_guardrail_default_position_is_none(self):
+        assert RegexGuardrail(patterns=[r"x"]).position is None
 
     def test_max_retries_default(self):
         guard = Guardrail(func=lambda c: GuardrailResult(passed=True))
@@ -280,7 +295,7 @@ class TestLLMGuardrail:
             name="safety",
         )
         assert guard.name == "safety"
-        assert guard.position == "output"
+        assert guard.position is None
         assert guard.on_fail == "raise"
         assert guard._model == "anthropic/claude-sonnet-4-6"
         assert guard._policy == "No harmful content."
@@ -360,6 +375,33 @@ class TestLLMGuardrailEvaluate:
 
         assert result.passed is False
         assert "Contains violence" in result.message
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            '{"passed": "false", "reason": "text verdict"}',
+            '{"passed": "true", "reason": "text verdict"}',
+            '{"passed": 1, "reason": "number verdict"}',
+            '{"reason": "no verdict"}',
+        ],
+    )
+    def test_evaluate_fails_without_a_boolean_true(self, reply):
+        """Only the boolean true passes, as on the server (conductor-oss/conductor#2076)."""
+        from unittest.mock import MagicMock, patch
+
+        guard = LLMGuardrail(model="anthropic/claude-sonnet-4-6", policy="No violence.")
+
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock()]
+        mock_response.choices[0].message.content = reply
+
+        with patch.dict("sys.modules", {"litellm": MagicMock()}):
+            import sys
+
+            sys.modules["litellm"].completion.return_value = mock_response
+            result = guard.check("some content")
+
+        assert result.passed is False
 
     def test_evaluate_litellm_not_installed(self):
         from unittest.mock import patch
@@ -559,7 +601,7 @@ class TestExternalGuardrail:
 
     def test_external_default_position(self):
         guard = Guardrail(name="checker")
-        assert guard.position == "output"
+        assert guard.position is None
 
     def test_external_custom_position(self):
         guard = Guardrail(name="checker", position=Position.INPUT, on_fail=OnFail.RAISE)
