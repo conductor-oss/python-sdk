@@ -110,18 +110,21 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: Cache server JAR
-        id: jar_cache
-        uses: actions/cache@v4
-        with:
-          path: conductor-server.jar
-          key: conductor-oss-server-${{ env.CONDUCTOR_SERVER_VERSION }}
-
-      - name: Download server JAR from Maven Central
-        if: steps.jar_cache.outputs.cache-hit != 'true'
+      # TEMPORARY (CCOR-13879), revert before this PR merges: build the server
+      # from the branch of conductor-oss/conductor#2049 instead of downloading
+      # the release in E2E_TEST_OSS_CONDUCTOR_VERSION. The release does not check
+      # tool results yet, so suite 8's result check fails on it. After a server
+      # release with #2049, revert this commit to go back to the release JAR.
+      # Cloned outside the workspace; no cache, because the branch moves.
+      - name: Build server JAR from conductor-oss/conductor#2049 (temporary)
+        env:
+          SERVER_REF: fix/ccor-13801-combined
         run: |
-          curl -fL --retry 3 -o conductor-server.jar \
-            "https://repo1.maven.org/maven2/org/conductoross/conductor-server/${CONDUCTOR_SERVER_VERSION}/conductor-server-${CONDUCTOR_SERVER_VERSION}-boot.jar"
+          src="$RUNNER_TEMP/conductor"
+          git clone --depth 1 --branch "$SERVER_REF" https://github.com/conductor-oss/conductor.git "$src"
+          git -C "$src" log -1 --format='Building conductor %H (%s)'
+          (cd "$src" && ./gradlew :conductor-server:bootJar -x test -q)
+          cp "$src"/server/build/libs/conductor-server-*-boot.jar conductor-server.jar
 
       - name: Install SDK + test deps
         run: |
