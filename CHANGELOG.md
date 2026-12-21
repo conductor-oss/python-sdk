@@ -11,15 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `FileClient` and `OrkesClients.get_file_client()`: upload, download, metadata and paged search for Conductor file storage. The client works as a context manager, and its option and result models are immutable. A large upload, from a path or from bytes, goes in parts on S3 and Azure Blob Storage, several parts at a time; to change `multipart_threshold`, `multipart_part_size` or `multipart_concurrency`, construct `OrkesFileClient` directly. Needs a server with file storage enabled; search needs conductor-oss/conductor#1905 (#541)
 - `TimeLimitTermination(max_seconds=...)` limits how long the whole execution runs, counted from the earliest task the root execution still has, so a restart or rerun of the whole execution starts the time again. The server enforces it like a token limit: every running agent loop ends after its current turn, and the execution ends `COMPLETED` with `limitReason` in its output. Needs a server with execution time limits. See [termination conditions](docs/agents/concepts/termination.md#time-limits)
+- `CliConfig(guardrails=[...])` attaches guardrails to the `run_command` tool that `cli_config` creates. The server checks them on each call before the command runs (position `"input"` or none) or on the command's result (`"output"`). Guardrails on the agent check its answer, so they never blocked a command. See [guardrails](docs/agents/concepts/guardrails.md#position)
 
 ### Changed
 
 - `TokenUsageTermination` limits the tokens of the whole execution: the root agent, every sub-agent and agent tool, and other LLM tasks the server runs. Alone or joined with `|`, on any agent, the server enforces it for the whole execution: every running agent loop ends after its current turn, and the execution ends `COMPLETED` with `limitReason` in its output. Before, it counted only the agent's own loop. Needs a server with execution token limits. LLM calls inside workers are not counted. See [termination conditions](docs/agents/concepts/termination.md#token-limits)
+- Guardrails have no default position. `Guardrail`, `RegexGuardrail` and `LLMGuardrail` send no position unless you set one, and the server picks it by where the guardrail is attached: on a tool, no position checks the call before the tool runs; on an agent, it checks the answer. Before, every guardrail was sent as `"output"`, which a server with conductor-oss/conductor#2049 reads, on a tool, as a check of the result after the tool ran. `Guardrail.position` is `None` when it is not set. See [guardrails](docs/agents/concepts/guardrails.md#position)
+- The tool worker no longer checks the tool's guardrails: the server checks them, on the call before the tool runs and, with conductor-oss/conductor#2049, on the result after it ran. The worker check ran each guardrail a second time, without the server's retry budget or human review. With a server without #2049, a tool guardrail with position `"output"` now checks the call, and nothing checks the result: result checks need a server with #2049
+- The combined `{agent}_output_guardrail` worker is no longer registered. The server schedules each custom guardrail under its own name
 
 ### Fixed
 
 - An agent with a termination condition and no worker tools (for example a round-robin team with `MaxMessageTermination`) started no workers, so its termination task was never polled and the execution ran until it timed out
 - The termination worker gets the server's `token_usage` input, so `TokenUsageTermination` can fire
+- A custom guardrail whose function returns no boolean `passed` (a dict, `None`, or `passed="false"`) ends the run with `raise`, as the server does. Before, a truthy value such as `"false"` passed
+- The client-side check of an `LLMGuardrail` (agent input guardrails) passes only when the judge returns the boolean `true`, as the server does. Before, `"false"` as text passed
 
 ## [2.1.0]
 
