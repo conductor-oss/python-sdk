@@ -334,6 +334,14 @@ def get_task_context() -> TaskContext:
     return context
 
 
+def current_task_context() -> Optional[TaskContext]:
+    """The context of the task running here, or None outside a task.
+
+    Like :func:`get_task_context`, for code that also runs outside a worker.
+    """
+    return _task_context_var.get()
+
+
 def _set_task_context(task: Task, task_result: TaskResult, configuration=None) -> TaskContext:
     """
     Set the task context (internal use only).

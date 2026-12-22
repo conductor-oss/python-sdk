@@ -23,7 +23,7 @@ import uuid
 import pytest
 import requests
 
-from conductor.ai.agents import Agent
+from conductor.ai.agents import Agent, harness_files
 from conductor.ai.agents.harness import agent_harness, list_run_files, read_run_file
 from conductor.ai.agents.result import Status
 
@@ -49,7 +49,7 @@ pytestmark.append(
 
 
 class TestAgentHarnessFiles:
-    def test_subagent_file_reaches_the_lead(self, runtime, model):
+    def test_subagent_file_reaches_the_lead(self, runtime, model, monkeypatch):
         suffix = uuid.uuid4().hex[:8]
         # Not an English word: a model once copied KESTREL-... as KESTRAL-...
         code = f"QZX-{suffix.upper()}"
@@ -78,6 +78,8 @@ class TestAgentHarnessFiles:
         assert result.status == Status.COMPLETED, (
             f"expected COMPLETED, got {result.status} (error={result.error})"
         )
+        # One version per page, so the real server's listing order and paging are exercised.
+        monkeypatch.setattr(harness_files, "LIST_PAGE_SIZE", 1)
         files = list_run_files(result.execution_id)
         notes = [p for p in files if p.startswith(f"subagents/{note_taker.name}-")]
         assert notes, f"no file in the sub-agent's directory: {sorted(files)}"

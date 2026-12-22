@@ -59,11 +59,14 @@ def test_blocked_options_are_blocked_also_when_shortened(command):
     [
         "aws lambda get-function --function-name f",
         "aws lambda get-function-configuration --function-name f",
+        "aws lambda list-functions",
         "aws ecs describe-task-definition --task-definition t",
         "aws codebuild batch-get-projects --names p",
         "aws glue get-connection --name c",
         "aws glue get-connections",
         "aws athena get-query-results --query-execution-id q",
+        "aws cognito-identity get-credentials-for-identity --identity-id i",
+        "aws cognito-identity get-open-id-token --identity-id i",
     ],
 )
 def test_reads_that_return_secrets_or_data_are_blocked(command):
@@ -76,7 +79,7 @@ def test_reads_that_return_secrets_or_data_are_blocked(command):
         # Options that only share a start with a blocked one still pass.
         "aws ec2 describe-instances --no-paginate",
         "aws ec2 describe-instances --cli-binary-format raw-in-base64-out",
-        "aws lambda list-functions --max-items 5",
+        "aws ec2 describe-volumes --max-items 5",
     ],
 )
 def test_other_options_pass(command):

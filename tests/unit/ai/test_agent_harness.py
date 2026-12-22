@@ -22,10 +22,8 @@ from tests.unit.resources.fake_conductor import conductor, server  # noqa: F401 
 
 
 @pytest.fixture
-def workspace(monkeypatch, conductor):
+def workspace(conductor):
     """The file tools on the fake server. On it, sub-1 is a sub-agent of exec-1."""
-    # A fresh backend per test, so its client picks up this server's URL.
-    monkeypatch.setattr(harness_files, "_conductor_backend", harness_files.ConductorBackend())
     return conductor
 
 
@@ -59,10 +57,11 @@ def test_write_todos_stores_the_plan_in_state():
 
 
 def test_write_todos_rejects_bad_status_and_empty_content():
-    with pytest.raises(ValueError, match="status"):
-        write_todos.__wrapped__(todos=[{"content": "x", "status": "done"}], context=ctx())
-    with pytest.raises(ValueError, match="content"):
-        write_todos.__wrapped__(todos=[{"content": "  ", "status": "pending"}], context=ctx())
+    # Returned, not raised: a failed task would be retried and count toward the circuit breaker.
+    out = write_todos.__wrapped__(todos=[{"content": "x", "status": "done"}], context=ctx())
+    assert "status" in out["error"]
+    out = write_todos.__wrapped__(todos=[{"content": "  ", "status": "pending"}], context=ctx())
+    assert "content" in out["error"]
 
 
 def test_write_todos_defaults_status_to_pending():
@@ -152,13 +151,26 @@ def test_edit_file_requires_a_unique_match(workspace):
 def test_a_write_cut_off_at_the_output_limit_is_reported(workspace):
     c = ctx()
     out = write_file.__wrapped__(path="report.md", content=None, context=c)
-    assert "output token limit" in out["error"]
+    assert "output token limit" in out["error"] and out["path"] == "/report.md"
     assert not workspace.records
 
     write_file.__wrapped__(path="x.txt", content="a", context=c)
     out = edit_file.__wrapped__(path="x.txt", old_string="a", new_string=None, context=c)
     assert out["replacements"] == 0 and "output token limit" in out["error"]
     assert read_file.__wrapped__(path="x.txt", context=c)["content"] == "a"
+
+
+def test_a_retry_does_not_apply_an_edit_the_attempt_before_it_stored(workspace):
+    def task(task_id, retried_task_id=""):
+        return ToolContext(execution_id="exec-1", agent_name="t", task_id=task_id, retried_task_id=retried_task_id)
+
+    write_file.__wrapped__(path="list.md", content="intro\n## End", context=task("w1"))
+    edit = dict(path="list.md", old_string="## End", new_string="- item\n## End")
+    assert edit_file.__wrapped__(**edit, context=task("e1"))["replacements"] == 1
+
+    # Conductor retries a timed-out task as a new task that names the attempt before it.
+    assert edit_file.__wrapped__(**edit, context=task("e2", retried_task_id="e1"))["note"] == "already applied"
+    assert read_file.__wrapped__(path="list.md", context=ctx())["content"].count("- item") == 1
 
 
 def test_missing_file_is_reported_not_raised(workspace):
@@ -171,12 +183,15 @@ def test_missing_file_is_reported_not_raised(workspace):
     assert ls.__wrapped__(path="nope", context=c)["error"] == "no such directory"
 
 
-def test_paths_cannot_escape_the_workspace(workspace):
+def test_paths_cannot_escape_the_workspace(workspace, caplog):
     c = ctx()
-    with pytest.raises(ValueError, match="outside"):
-        write_file.__wrapped__(path="../escape.txt", content="x", context=c)
-    with pytest.raises(ValueError, match="outside"):
-        read_file.__wrapped__(path="/notes/../../escape.txt", context=c)
+    assert "outside" in write_file.__wrapped__(path="../escape.txt", content="x", context=c)["error"]
+    assert "outside" in read_file.__wrapped__(path="/notes/../../escape.txt", context=c)["error"]
+    assert "outside" in ls.__wrapped__(path="../..", context=c)["error"]
+    # Returned refusals leave no failed task, so each one is logged with its execution.
+    refusals = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Refused ")]
+    assert [m.split()[1] for m in refusals] == ["harness_write_file", "harness_read_file", "harness_ls"]
+    assert c.execution_id in refusals[0]
     assert not workspace.records
 
 
@@ -205,10 +220,9 @@ def test_subagent_reads_anywhere_but_writes_only_at_home(workspace):
     write_file.__wrapped__(path="/brief.md", content="brief", context=ctx())
     sub = ctx(agent_name="analyst", execution_id="sub-1")
     assert read_file.__wrapped__(path="/brief.md", context=sub)["content"] == "brief"
-    with pytest.raises(ValueError, match="own directory"):
-        write_file.__wrapped__(path="/report.md", content="x", context=sub)
-    with pytest.raises(ValueError, match="own directory"):
-        edit_file.__wrapped__(path="/brief.md", old_string="b", new_string="c", context=sub)
+    assert "own directory" in write_file.__wrapped__(path="/report.md", content="x", context=sub)["error"]
+    out = edit_file.__wrapped__(path="/brief.md", old_string="b", new_string="c", context=sub)
+    assert "own directory" in out["error"] and out["replacements"] == 0
 
 
 def test_top_level_agent_sees_subagent_files(workspace):
@@ -225,10 +239,9 @@ def test_top_level_agent_cannot_change_a_subagent_directory(workspace):
     sub = ctx(agent_name="analyst", execution_id="sub-1")
     path = write_file.__wrapped__(path="tests.py", content="assert True", context=sub)["path"]
     parent = ctx()
-    with pytest.raises(ValueError, match="belongs to a sub-agent"):
-        write_file.__wrapped__(path=path, content="", context=parent)
-    with pytest.raises(ValueError, match="belongs to a sub-agent"):
-        edit_file.__wrapped__(path=path, old_string="True", new_string="1", context=parent)
+    assert "belongs to a sub-agent" in write_file.__wrapped__(path=path, content="", context=parent)["error"]
+    out = edit_file.__wrapped__(path=path, old_string="True", new_string="1", context=parent)
+    assert "belongs to a sub-agent" in out["error"]
     assert read_file.__wrapped__(path=path, context=parent)["content"] == "assert True"
 
 
@@ -244,10 +257,10 @@ def test_export_files_copies_the_workspace_layout(workspace, tmp_path):
 
 def test_read_file_refuses_a_negative_offset_or_an_empty_limit(workspace):
     write_file.__wrapped__(path="r.md", content="a\nb", context=ctx())
-    with pytest.raises(ValueError, match="offset"):
-        read_file.__wrapped__(path="r.md", offset=-1, context=ctx())
-    with pytest.raises(ValueError, match="limit"):
-        read_file.__wrapped__(path="r.md", limit=0, context=ctx())
+    assert "offset" in read_file.__wrapped__(path="r.md", offset=-1, context=ctx())["error"]
+    assert "limit" in read_file.__wrapped__(path="r.md", limit=0, context=ctx())["error"]
+    out = edit_file.__wrapped__(path="r.md", old_string="", new_string="x", context=ctx())
+    assert out["error"] == "old_string is empty" and out["replacements"] == 0
 
 
 # ── the parent chain ────────────────────────────────────────────────
@@ -346,6 +359,27 @@ def test_agent_harness_assembles_tools_and_prompt():
     file_tools = {"harness_ls", "harness_read_file", "harness_write_file", "harness_edit_file"}
     assert file_tools <= set(sub_tools)
     assert sub_tools["harness_write_file"].approval_required is True
+
+
+def test_approval_covers_the_plan_tool_and_refuses_an_unknown_name():
+    helper = Agent(name="helper", model="m", instructions="Help.")
+    agent = agent_harness(name="lead", model="m", subagents=[helper], approval=["harness_write_todos"])
+    by_name = {get_tool_def(t).name: get_tool_def(t) for t in agent.tools}
+    assert by_name["harness_write_todos"].approval_required is True
+
+    with pytest.raises(ValueError, match="write_file"):
+        agent_harness(name="lead", model="m", approval=["write_file"])
+
+    # A tool only a sub-agent has is a valid name, and approval applies to the sub-agent's copy.
+    @tool
+    def only_here(x: str) -> dict:
+        """Only the sub-agent has this tool."""
+        return {"x": x}
+
+    worker = Agent(name="worker", model="m", instructions="Work.", tools=[only_here])
+    agent = agent_harness(name="lead", model="m", subagents=[worker], approval=["only_here"])
+    wired = {get_tool_def(t).name: get_tool_def(t) for t in agent.tools}["worker"].config["agent"]
+    assert {get_tool_def(t).name: get_tool_def(t) for t in wired.tools}["only_here"].approval_required is True
 
 
 def test_agent_harness_leaves_the_environment_alone(monkeypatch):

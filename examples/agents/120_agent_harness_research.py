@@ -14,7 +14,7 @@ Demonstrates:
 Requirements:
     - Conductor server with LLM support
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
-    - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-4o-mini as environment variable
+    - CONDUCTOR_AGENT_LLM_MODEL=openai/gpt-6-luna as environment variable
     - conductor.file-storage.enabled=true on the server, and its GET /api/files/{workflowId}/search listing
     - Network access to open-meteo.com for the weather tool
 """
@@ -25,6 +25,7 @@ import urllib.request
 
 from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
 from conductor.ai.agents.harness import WRITE_FILE, agent_harness, list_run_files, read_run_file
+from conductor.client.configuration.configuration import Configuration
 from settings import settings
 
 _WMO = {
@@ -115,7 +116,9 @@ agent = agent_harness(
 
 
 if __name__ == "__main__":
-    with AgentRuntime() as runtime:
+    # One server config for the run and for reading its files afterwards.
+    config = Configuration()
+    with AgentRuntime(configuration=config) as runtime:
         handle = runtime.start(
             agent,
             "I want to visit Beijing or Shanghai this weekend. Compare the weather and recommend one.",
@@ -135,10 +138,10 @@ if __name__ == "__main__":
                 print(f"\nDone: {event.output}")
 
         print("\nWorkspace files:")
-        for path, entry in list_run_files(handle.execution_id).items():
+        for path, entry in list_run_files(handle.execution_id, configuration=config).items():
             print(f"  /{path}  {entry.size} bytes  written by {entry.owner[:8]}")
         try:
             print("--- report.md ---")
-            print(read_run_file(handle.execution_id, "/report.md"))
+            print(read_run_file(handle.execution_id, "/report.md", configuration=config))
         except FileNotFoundError:
             print("(no report.md)")

@@ -35,6 +35,7 @@ actions on top of ReadOnlyAccess, or use a narrower policy. Whatever the
 identity is denied shows up in the report as a data gap.
 
 Requirements:
+    - Python 3.10 or later
     - Conductor server with LLM support
     - conductor.file-storage.enabled=true on the server, and its GET /api/files/{workflowId}/search listing
     - CONDUCTOR_SERVER_URL=http://localhost:8080/api as environment variable
@@ -46,11 +47,12 @@ Requirements:
 The server does not limit web_search and web_fetch to aws.amazon.com; their descriptions
 ask the model to.
 
-Cost Explorer charges per request, so its answers are cached under
-workspace/cost-cache, per identity, region list and month. Price lookups are
-cached under workspace/aws-docs-cache, and the Price List files (one per service
-and region, downloaded once a month; EC2's is about 300 MB) under
-workspace/aws-price-cache.
+Cost Explorer charges per request, so its answers are cached on local disk, in
+.aws-cache/cost next to this file, per identity, region list and month. Price
+lookups are cached in .aws-cache/price, and the Price List files (one per
+service and region, downloaded once a month; EC2's is about 300 MB) in
+.aws-cache/price-list. The run's own files are not there: they are stored
+through the file API and exported to workspace/aws-cost-<execution id>.
 """
 
 import csv
@@ -70,7 +72,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from _aws_cli_readonly import readonly_guard, run_readonly_aws
 from conductor.ai.agents import Agent, AgentRuntime, EventType, tool
 from conductor.ai.agents.harness import agent_harness, export_run, list_run_files, read_run_file
-from conductor.ai.agents.tool import ToolDef
+from conductor.ai.agents.tool import web_fetch_tool, web_search_tool
+from conductor.client.configuration.configuration import Configuration
 from settings import settings
 
 TASK = (
@@ -79,14 +82,14 @@ TASK = (
 )
 
 REGIONS = [r.strip() for r in os.environ.get("AWS_REGIONS", os.environ.get("AWS_DEFAULT_REGION", "us-east-1")).split(",") if r.strip()]
-WORKSPACE = Path(__file__).parent / "workspace"
+CACHE = Path(__file__).parent / ".aws-cache"
 PRICE_LIST = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/{region}/index.csv"
 _PRICE_LIST_LOCKS: dict[Path, threading.Lock] = {}
 
 
 def _cache(kind: str, key: str, fetch) -> dict:
     """A cached answer, or a fresh one; failures are not cached, so the next run tries again."""
-    path = WORKSPACE / kind / (hashlib.sha1(key.encode()).hexdigest() + ".json")
+    path = CACHE / kind / (hashlib.sha1(key.encode()).hexdigest() + ".json")
     if path.exists():
         return json.loads(path.read_text())
     data = fetch()
@@ -171,7 +174,7 @@ def cost_and_usage(group_by: str = "SERVICE", months: int = 6, service: str = ""
         except BotoCoreError as e:
             return {"error": f"{type(e).__name__}: {e}"}
 
-    return _cache("cost-cache", key, fetch)
+    return _cache("cost", key, fetch)
 
 
 # ── the account: anything else, through the AWS CLI ───────────────────────
@@ -201,29 +204,9 @@ def aws_cli(command: str) -> dict:
 # ── what AWS charges, and how: its pricing pages and documentation ────────
 
 
-aws_docs_search = ToolDef(
-    name="aws_docs_search",
-    description=(
-        "Search AWS's pricing pages and documentation. Put site:aws.amazon.com in the query and use only "
-        "aws.amazon.com results. Use it for what AWS charges and how it bills: unit prices, what a baseline "
-        "includes, minimums, free allowances."
-    ),
-    tool_type="web_search",
-)
-
-aws_docs_fetch = ToolDef(
-    name="aws_docs_fetch",
-    description=(
-        "Read one page of AWS's pricing pages or documentation (https://aws.amazon.com or a subdomain) as text; "
-        "read no other site. Give find to get only the lines that mention some words, which keeps a long page short."
-    ),
-    tool_type="web_fetch",
-)
-
-
 def _price_list(service: str, region: str) -> Path:
     """The Price List CSV of one service in one region, downloaded once a month."""
-    path = WORKSPACE / "aws-price-cache" / f"{datetime.now(timezone.utc):%Y-%m}-{service}-{region}.csv"
+    path = CACHE / "price-list" / f"{datetime.now(timezone.utc):%Y-%m}-{service}-{region}.csv"
     # One download per file: parallel calls for the same file would write the same .part file.
     with _PRICE_LIST_LOCKS.setdefault(path, threading.Lock()):
         if not path.exists():
@@ -278,13 +261,33 @@ def aws_price(service: str, match: str, region: str = "") -> dict:
     words = match.lower().split()
     if not words:
         return {"error": "match needs at least one word, such as an instance type"}
-    return _cache("aws-docs-cache/price", f"{datetime.now(timezone.utc):%Y-%m}|{service}|{region}|{' '.join(words)}",
+    return _cache("price", f"{datetime.now(timezone.utc):%Y-%m}|{service}|{region}|{' '.join(words)}",
                   lambda: _prices(service, region, words))
 
 
 # ── agents ────────────────────────────────────────────────────────────────
 
-TOOLS = [cost_and_usage, aws_cli, aws_price, aws_docs_search, aws_docs_fetch]
+TOOLS = [
+    cost_and_usage,
+    aws_cli,
+    aws_price,
+    # The server's web_search and web_fetch, renamed and told to stay on aws.amazon.com.
+    web_search_tool(
+        name="aws_docs_search",
+        description=(
+            "Search AWS's pricing pages and documentation. Put site:aws.amazon.com in the query and use only "
+            "aws.amazon.com results. Use it for what AWS charges and how it bills: unit prices, what a baseline "
+            "includes, minimums, free allowances."
+        ),
+    ),
+    web_fetch_tool(
+        name="aws_docs_fetch",
+        description=(
+            "Read one page of AWS's pricing pages or documentation (https://aws.amazon.com or a subdomain) as text; "
+            "read no other site. Give find to get only the lines that mention some words, which keeps a long page short."
+        ),
+    ),
+]
 
 EVIDENCE = (
     "Every number needs a source. What the account uses comes from the account: the cost and CLI tools. What AWS "
@@ -338,7 +341,9 @@ agent = agent_harness(
 
 
 if __name__ == "__main__":
-    with AgentRuntime() as runtime:
+    # One server config for the run and for reading its files afterwards.
+    config = Configuration()
+    with AgentRuntime(configuration=config) as runtime:
         started = datetime.now()
         handle = runtime.start(agent, TASK)
         print(f"Started: {handle.execution_id}\n")
@@ -353,14 +358,14 @@ if __name__ == "__main__":
         print(f"\nRun time: {datetime.now() - started}")
 
         print("\nWorkspace files:")
-        for path, entry in list_run_files(handle.execution_id).items():
+        for path, entry in list_run_files(handle.execution_id, configuration=config).items():
             print(f"  /{path}  {entry.size} bytes  written by {entry.owner[:8]}")
 
         out = Path("workspace") / f"aws-cost-{handle.execution_id}"
-        export_run(handle.execution_id, out)
+        export_run(handle.execution_id, out, configuration=config)
         print(f"\nExported the workspace to {out.resolve()}")
         try:
             print("--- /report.md ---")
-            print(read_run_file(handle.execution_id, "/report.md"))
+            print(read_run_file(handle.execution_id, "/report.md", configuration=config))
         except FileNotFoundError:
             print("(no report.md)")

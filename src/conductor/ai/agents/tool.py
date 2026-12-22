@@ -34,8 +34,12 @@ class ToolContext:
             its name.
         metadata: Arbitrary metadata from the agent.
         dependencies: User-provided dependencies (DB connections, API clients, etc.)
-        task_id: The Conductor task ID of this tool call. A retried delivery of the
-            same call keeps the same ID, so tools can use it to stay idempotent.
+        task_id: The Conductor task ID of this tool call. A redelivery of the same
+            task keeps the ID, so a tool can use it to skip work it already did. A
+            retry of a failed or timed-out task is a new task with a new ID.
+        retried_task_id: For a retry, the task ID of the attempt before it; empty
+            otherwise. With ``task_id`` it lets a tool see work the earlier attempt
+            already did.
     """
 
     session_id: str = ""
@@ -45,6 +49,7 @@ class ToolContext:
     dependencies: Dict[str, Any] = field(default_factory=dict)
     state: Dict[str, Any] = field(default_factory=dict)
     task_id: str = ""
+    retried_task_id: str = ""
 
 
 # ── ToolDef (serialisable tool definition) ──────────────────────────────
@@ -802,6 +807,55 @@ def pdf_tool(
         tool_type="generate_pdf",
         config=config,
     )
+
+
+# ── Web tool constructors ──────────────────────────────────────────────
+
+
+def web_search_tool(
+    name: str = "web_search",
+    description: str = "",
+    model: Optional[str] = None,
+) -> ToolDef:
+    """Create a tool that searches the web (Conductor ``WEB_SEARCH`` task).
+
+    The server runs it; no worker process is needed. The search uses the
+    provider's built-in web search, so the model must be an OpenAI or
+    Anthropic model. Not :func:`search_tool`, which searches a vector index.
+
+    Args:
+        name: Tool name (shown to the LLM).
+        description: Description for the LLM. Empty: the server's default.
+        model: The model that runs the search, such as
+            ``"anthropic/claude-sonnet-4-6"``. ``None``: the agent's own model.
+
+    Example::
+
+        agent = Agent(
+            name="researcher",
+            model="openai/gpt-6-luna",
+            tools=[web_search_tool(), web_fetch_tool()],
+        )
+    """
+    return ToolDef(
+        name=name,
+        description=description,
+        tool_type="web_search",
+        config={"model": model} if model else {},
+    )
+
+
+def web_fetch_tool(name: str = "web_fetch", description: str = "") -> ToolDef:
+    """Create a tool that reads a web page, PDF or text file as text (Conductor ``WEB_FETCH`` task).
+
+    The server runs it; no worker process or AI provider is needed. It returns
+    a page of lines at a time, or only the lines that mention some words.
+
+    Args:
+        name: Tool name (shown to the LLM).
+        description: Description for the LLM. Empty: the server's default.
+    """
+    return ToolDef(name=name, description=description, tool_type="web_fetch")
 
 
 # ── RAG tool constructors ──────────────────────────────────────────────

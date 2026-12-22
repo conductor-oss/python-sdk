@@ -11,12 +11,13 @@ read files owned by itself, its ancestors and its descendants.
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from conductor.ai.agents import harness_lineage
+from conductor.ai.agents import harness_files, harness_lineage, harness_support
 
 # Top-level executions; every other known execution is a sub-workflow in PARENTS.
 TOP_LEVEL = {"root", "exec-1", "exec-2"}
@@ -55,6 +56,8 @@ class _State:
         self.search_starts = []
         self.workflow_gets_with_tasks = 0
         self.fail_status = None  # when set, every workflow read fails with it
+        self.file_fail = {}  # "search" | "upload" | "download" -> the status that call fails with
+        self.search_delay = 0.0  # seconds every search waits before it answers
 
 
 STATE = _State()
@@ -78,6 +81,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/api/files":
+            if "upload" in STATE.file_fail:
+                return self._json(STATE.file_fail["upload"], {"message": "failed"})
             req = json.loads(self._body())
             STATE.clock += 1
             file_id = f"f{STATE.clock}"
@@ -115,13 +120,17 @@ class _Handler(BaseHTTPRequestHandler):
         if m:
             query = parse_qs(url.query)
             caller = m.group(1)
+            time.sleep(STATE.search_delay)
+            if "search" in STATE.file_fail:
+                return self._json(STATE.file_fail["search"], {"message": "failed"})
             STATE.searches_by_id[caller] = STATE.searches_by_id.get(caller, 0) + 1
             start = int(query.get("start", ["0"])[0])
             STATE.search_starts.append(start)
             size = int(query.get("size", ["100"])[0])  # the server's default page
             items = [r for r in STATE.records.values()
                      if r["uploadStatus"] == "UPLOADED" and r["workflowId"] == caller]
-            results = sorted(items, key=lambda r: r["createdAt"])
+            # The server's order: ORDER BY created_at, file_id.
+            results = sorted(items, key=lambda r: (r["createdAt"], r["fileHandleId"]))
             return self._json(200, {"totalHits": len(results),
                                     "results": results[start:start + size]})
         m = re.fullmatch(r"/api/workflow/([^/]+)", url.path)
@@ -143,6 +152,8 @@ class _Handler(BaseHTTPRequestHandler):
                                     "tasks": tasks})
         m = re.fullmatch(r"/api/files/content/([^/]+)/([^/]+)", url.path)
         if m:
+            if "download" in STATE.file_fail:
+                return self._json(STATE.file_fail["download"], {"message": "failed"})
             data = STATE.content[m.group(2)]
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
@@ -186,4 +197,7 @@ def conductor(server, monkeypatch):
     STATE.base = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setenv("CONDUCTOR_SERVER_URL", f"{STATE.base}/api")
     monkeypatch.setattr(harness_lineage, "_lineage", harness_lineage._Lineage())
-    return STATE
+    # No cached listing or environment Configuration leaks from the last test.
+    monkeypatch.setattr(harness_files, "_listings", {})
+    monkeypatch.setattr(harness_support, "_default", None)
+    yield STATE

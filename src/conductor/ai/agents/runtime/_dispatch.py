@@ -328,7 +328,9 @@ def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_nam
     from conductor.client.http.models import Task, TaskResult
     from conductor.client.http.models.task_result_status import TaskResultStatus
 
-    def _execute(kwargs, execution_id="", agent_state=None, agent_name="", task_id=""):
+    def _execute(
+        kwargs, execution_id="", agent_state=None, agent_name="", task_id="", retried_task_id=""
+    ):
         """Core execution logic shared by both Task-based and kwargs-based paths."""
         # Circuit breaker: disable tool after N consecutive failures
         if _tool_error_counts.get(tool_name, 0) >= _CIRCUIT_BREAKER_THRESHOLD:
@@ -351,6 +353,7 @@ def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_nam
                 dependencies=_current_context.get("dependencies", {}),
                 state=state,
                 task_id=task_id,
+                retried_task_id=retried_task_id,
             )
             kwargs["context"] = ctx
 
@@ -512,6 +515,7 @@ def run_tool_task(task, *, tool_name, tool_func, guardrails=None, credential_nam
                         agent_state=agent_state,
                         agent_name=task.workflow_type or "",
                         task_id=task.task_id or "",
+                        retried_task_id=task.retried_task_id or "",
                     )
                 finally:
                     if resolved_secrets:

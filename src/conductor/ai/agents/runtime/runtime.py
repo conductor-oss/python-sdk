@@ -165,6 +165,26 @@ def _has_stateful_tools(agent: Any) -> bool:
 _SYSTEM_WORKER_THREADS = 10
 
 
+def _status_read_errors() -> tuple:
+    """The errors of a failed status read: the server answered with an error, or did not answer."""
+    import httpx
+
+    from conductor.client.ai.agent_errors import ConductorAgentError
+    from conductor.client.http.rest import ApiException
+
+    return (ConductorAgentError, ApiException, httpx.HTTPError)
+
+
+def _assume_finished(execution_id: str) -> bool:
+    """Treat an execution whose status cannot be read as finished, so the stream ends instead of waiting forever."""
+    logger.warning(
+        "Could not read the status of execution %s after an ERROR event",
+        execution_id,
+        exc_info=True,
+    )
+    return True
+
+
 async def _call_user_fn(fn, *args, **kwargs):
     """Call a user-provided function, awaiting if it's async."""
     import asyncio
@@ -3762,13 +3782,8 @@ class AgentRuntime:
         """
         try:
             return self.get_status(execution_id).is_complete
-        except Exception:
-            logger.warning(
-                "Could not read the status of execution %s after an ERROR event",
-                execution_id,
-                exc_info=True,
-            )
-            return True
+        except _status_read_errors():
+            return _assume_finished(execution_id)
 
     @staticmethod
     def _sse_to_agent_event(sse_event: Dict[str, Any], execution_id: str) -> Optional[AgentEvent]:
@@ -4389,13 +4404,8 @@ class AgentRuntime:
         """Async version of :meth:`_execution_finished`."""
         try:
             return (await self.get_status_async(execution_id)).is_complete
-        except Exception:
-            logger.warning(
-                "Could not read the status of execution %s after an ERROR event",
-                execution_id,
-                exc_info=True,
-            )
-            return True
+        except _status_read_errors():
+            return _assume_finished(execution_id)
 
     async def _stream_polling_async(self, execution_id: str) -> AsyncIterator[AgentEvent]:
         """Async version of :meth:`_stream_polling`.

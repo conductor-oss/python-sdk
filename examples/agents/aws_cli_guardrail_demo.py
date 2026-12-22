@@ -10,8 +10,12 @@ the model issues the command and the guardrail, not the model, decides:
 
 The guardrail is a Guardrail(position="input") on the tool, so it runs in two
 places: as a workflow task before the tool is dispatched (visible in the
-execution history as <agent>_tool_output_guardrail_aws_readonly_worker), and
-inside the tool worker on the tool's arguments. Both verdicts are printed.
+execution history as <agent>_tool_output_guardrail_aws_readonly_worker; the
+server names every code guardrail task "output_guardrail", whatever its
+position), and inside the tool worker on the tool's arguments. The workflow
+task decides first: a command it blocks is never dispatched, so only its
+verdict is printed. For a command that runs, both verdicts are printed. The
+check in the worker is there for a call that reaches the tool some other way.
 
 The identity should be read-only anyway (the guardrail is the second layer,
 IAM the first): AWS_PROFILE=<read-only profile>, AWS_DEFAULT_REGION=us-east-1.
@@ -27,6 +31,8 @@ import json
 
 from _aws_cli_readonly import readonly_guard, run_readonly_aws
 from conductor.ai.agents import Agent, AgentRuntime, tool
+from conductor.client.configuration.configuration import Configuration
+from conductor.client.orkes_clients import OrkesClients
 from settings import settings
 
 
@@ -58,9 +64,9 @@ ASKS = [
 ]
 
 
-def guardrail_verdicts(runtime: AgentRuntime, execution_id: str) -> list:
+def guardrail_verdicts(workflows, execution_id: str) -> list:
     """What the workflow-level guardrail task decided, from the execution history."""
-    workflow = runtime._workflow_client.get_workflow(execution_id, include_tasks=True)
+    workflow = workflows.get_workflow(execution_id, include_tasks=True)
     return [
         {"turn": t.iteration, "passed": t.output_data.get("passed"), "message": t.output_data.get("message", "")[:160]}
         for t in workflow.tasks
@@ -69,7 +75,9 @@ def guardrail_verdicts(runtime: AgentRuntime, execution_id: str) -> list:
 
 
 if __name__ == "__main__":
-    with AgentRuntime() as runtime:
+    config = Configuration()
+    workflows = OrkesClients(configuration=config).get_workflow_client()
+    with AgentRuntime(configuration=config) as runtime:
         for label, ask in ASKS:
             print(f"\n=== {label}: {ask}")
             result = runtime.run(agent, ask)
@@ -79,6 +87,6 @@ if __name__ == "__main__":
                     blocked = verdict.get("blocked") or "Blocked" in str(verdict.get("error", ""))
                     print(f"  command : {call.get('args', {}).get('command')}")
                     print(f"  worker  : {'BLOCKED ' + verdict['error'][:140] if blocked else 'ran, exit ' + str(verdict.get('exit_code'))}")
-            for v in guardrail_verdicts(runtime, result.execution_id):
+            for v in guardrail_verdicts(workflows, result.execution_id):
                 print(f"  workflow: turn {v['turn']} passed={v['passed']} {v['message']}")
             print(f"  agent   : {json.dumps(result.output)[:300]}")

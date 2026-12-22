@@ -17,6 +17,9 @@ What is blocked:
       backtick literals are fine; nothing is ever run through a shell);
     - any other verb (create-, delete-, put-, update-, start-, stop-, run-,
       modify-, terminate-, wait, ``s3 cp`` ...);
+    - ``help`` and ``--help`` anywhere in the command (an option value such as
+      ``--instance-ids help`` must not skip the checks; CLI errors already list
+      the valid choices);
     - reads whose result is a secret or a credential rather than metadata:
       Secrets Manager values, SSM parameters, passwords, tokens, environment
       variables of functions, tasks and builds, log and object contents, table
@@ -82,11 +85,14 @@ SENSITIVE_READS = {
     ("logs", "get-query-results"): "log contents",
     ("lambda", "get-function"): "a function's environment variables",
     ("lambda", "get-function-configuration"): "a function's environment variables",
+    ("lambda", "list-functions"): "every function's environment variables",
     ("ecs", "describe-task-definition"): "a task's environment variables",
     ("codebuild", "batch-get-projects"): "a build's environment variables",
     ("glue", "get-connection"): "a connection password",
     ("glue", "get-connections"): "connection passwords",
     ("athena", "get-query-results"): "query results",
+    ("cognito-identity", "get-credentials-for-identity"): "temporary credentials",
+    ("cognito-identity", "get-open-id-token"): "an identity token",
 }
 """Reads that return data the model should not hold. Cost work needs metadata only."""
 

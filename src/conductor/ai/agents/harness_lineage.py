@@ -10,7 +10,7 @@ import logging
 from http import HTTPStatus
 from typing import Dict, Tuple
 
-from conductor.ai.agents.harness_support import LazyClient, put
+from conductor.ai.agents.harness_support import put, workflow_client
 
 logger = logging.getLogger("conductor.ai.agents.harness_lineage")
 
@@ -26,7 +26,6 @@ class _Lineage:
     """
 
     def __init__(self):
-        self._workflows = LazyClient("get_workflow_client")
         self._chains: Dict[str, Tuple[str, ...]] = {}
         self._unknown: Dict[str, bool] = {}
 
@@ -42,7 +41,7 @@ class _Lineage:
             raise ValueError(f"execution {seen[0]} has a cycle in its parent chain")
         if len(seen) >= MAX_DEPTH:
             raise ValueError(f"execution {seen[0]} is nested more than {MAX_DEPTH} levels")
-        wf = self._workflows.get().get_workflow(execution, include_tasks=False)
+        wf = workflow_client().get_workflow(execution, include_tasks=False)
         parent = getattr(wf, "parent_workflow_id", None)
         chain = (parent, *self.ancestors(parent, (*seen, execution))) if parent else ()
         put(self._chains, execution, chain)
@@ -67,6 +66,7 @@ class _Lineage:
                 "File writer %s is not an execution on the server; its files are hidden: %s",
                 execution,
                 e.reason,
+                exc_info=True,
             )
             put(self._unknown, execution, True)
             return ()
