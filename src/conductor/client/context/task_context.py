@@ -109,18 +109,21 @@ class TaskContext:
     Attributes:
         task: The current Task being executed
         task_result: The TaskResult being built for this execution
+        configuration: The Configuration of the worker that polled the task
     """
 
-    def __init__(self, task: Task, task_result: TaskResult):
+    def __init__(self, task: Task, task_result: TaskResult, configuration=None):
         """
         Initialize TaskContext.
 
         Args:
             task: The task being executed
             task_result: The task result being built
+            configuration: The Configuration of the worker that polled the task
         """
         self._task = task
         self._task_result = task_result
+        self._configuration = configuration
 
     @property
     def task(self) -> Task:
@@ -131,6 +134,14 @@ class TaskContext:
     def task_result(self) -> TaskResult:
         """Get the current task result."""
         return self._task_result
+
+    @property
+    def configuration(self):
+        """The Configuration of the worker that polled the task, or None.
+
+        A worker function uses it to call the same server with the same keys.
+        """
+        return self._configuration
 
     def get_task_id(self) -> str:
         """
@@ -323,7 +334,15 @@ def get_task_context() -> TaskContext:
     return context
 
 
-def _set_task_context(task: Task, task_result: TaskResult) -> TaskContext:
+def current_task_context() -> Optional[TaskContext]:
+    """The context of the task running here, or None outside a task.
+
+    Like :func:`get_task_context`, for code that also runs outside a worker.
+    """
+    return _task_context_var.get()
+
+
+def _set_task_context(task: Task, task_result: TaskResult, configuration=None) -> TaskContext:
     """
     Set the task context (internal use only).
 
@@ -332,11 +351,12 @@ def _set_task_context(task: Task, task_result: TaskResult) -> TaskContext:
     Args:
         task: The task being executed
         task_result: The task result being built
+        configuration: The Configuration of the worker that polled the task
 
     Returns:
         The created TaskContext
     """
-    context = TaskContext(task, task_result)
+    context = TaskContext(task, task_result, configuration)
     _task_context_var.set(context)
     return context
 

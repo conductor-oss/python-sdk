@@ -160,6 +160,11 @@ jobs:
         env:
           CONDUCTOR_SECRET_MCP_AUTH_KEY: e2e-test-secret-key-12345
           CONDUCTOR_SECRET_HTTP_AUTH_KEY: e2e-http-test-secret-key-67890
+          # File storage on the local disk, for the agent harness suite (suite 28).
+          CONDUCTOR_FILESTORAGE_ENABLED: "true"
+          CONDUCTOR_FILESTORAGE_TYPE: conductor
+          CONDUCTOR_FILESTORAGE_CONDUCTOR_DIRECTORY: ${{ runner.temp }}/conductor-files
+          CONDUCTOR_FILESTORAGE_CONDUCTOR_BASEURL: http://localhost:8080
         run: |
           java -jar conductor-server.jar --server.port=8080 > server.log 2>&1 &
 

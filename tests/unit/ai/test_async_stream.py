@@ -106,6 +106,20 @@ async def test_error_result():
 
 
 @pytest.mark.asyncio
+async def test_done_after_error_result():
+    """A DONE after a task-level ERROR means the run recovered."""
+    events = [
+        AgentEvent(type=EventType.ERROR, content="write_file refused", execution_id="wf-test"),
+        AgentEvent(type=EventType.DONE, output="done", execution_id="wf-test"),
+    ]
+
+    stream = _make_stream(events)
+    result = await stream.get_result()
+    assert result.status == "COMPLETED"
+    assert result.output == {"result": "done"}
+
+
+@pytest.mark.asyncio
 async def test_hitl_methods():
     """HITL convenience methods delegate to handle."""
     events = [

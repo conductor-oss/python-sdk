@@ -932,3 +932,25 @@ class TestToolCredentialParams:
         assert td.name == "custom_name"
         assert td.approval_required is True
         assert "KEY" in td.credentials
+
+
+class TestWebTools:
+    def test_web_search_leaves_description_and_schema_to_the_server(self):
+        from conductor.ai.agents import web_search_tool
+
+        td = web_search_tool()
+        assert (td.name, td.tool_type, td.description, td.input_schema, td.config) == (
+            "web_search", "web_search", "", {}, {})
+
+    def test_web_search_takes_a_search_model(self):
+        from conductor.ai.agents import web_search_tool
+
+        td = web_search_tool(name="docs_search", description="Search AWS docs.", model="anthropic/claude-sonnet-4-6")
+        assert (td.name, td.description, td.config) == (
+            "docs_search", "Search AWS docs.", {"model": "anthropic/claude-sonnet-4-6"})
+
+    def test_web_fetch(self):
+        from conductor.ai.agents import web_fetch_tool
+
+        td = web_fetch_tool(name="docs_fetch")
+        assert (td.name, td.tool_type, td.description, td.config) == ("docs_fetch", "web_fetch", "", {})

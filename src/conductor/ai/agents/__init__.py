@@ -224,6 +224,8 @@ from conductor.ai.agents.tool import (
     tool,
     video_tool,
     wait_for_message_tool,
+    web_fetch_tool,
+    web_search_tool,
 )
 
 # openai-agents name alias — ``from conductor.ai.agents import function_tool``
@@ -271,6 +273,8 @@ __all__ = [
     "pdf_tool",
     "index_tool",
     "search_tool",
+    "web_search_tool",
+    "web_fetch_tool",
     "clear_discovery_cache",
     # Convenience execution (uses a singleton AgentRuntime)
     "configure",

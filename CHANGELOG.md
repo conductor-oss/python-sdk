@@ -11,15 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `FileClient` and `OrkesClients.get_file_client()`: upload, download, metadata and paged search for Conductor file storage. The client works as a context manager, and its option and result models are immutable. A large upload, from a path or from bytes, goes in parts on S3 and Azure Blob Storage, several parts at a time; to change `multipart_threshold`, `multipart_part_size` or `multipart_concurrency`, construct `OrkesFileClient` directly. Needs a server with file storage enabled; search needs conductor-oss/conductor#1905 (#541)
 - `TimeLimitTermination(max_seconds=...)` limits how long the whole execution runs, counted from the earliest task the root execution still has, so a restart or rerun of the whole execution starts the time again. The server enforces it like a token limit: every running agent loop ends after its current turn, and the execution ends `COMPLETED` with `limitReason` in its output. Needs a server with execution time limits. See [termination conditions](docs/agents/concepts/termination.md#time-limits)
+- `agent_harness()` in `conductor.ai.agents.harness`: an `Agent` with a plan (`harness_write_todos`), file tools (`harness_ls`, `harness_read_file`, `harness_write_file`, `harness_edit_file`) and sub-agents. The `harness_` prefix keeps these task names apart from other tools on the same server. The files live in a workspace shared by the agent and its sub-agents, stored through the Conductor file API so workers on different machines see the same files. The file tools use the runtime's `Configuration`. `list_run_files`, `read_run_file` and `export_run` read a run's files from outside the agent; pass them the runtime's `configuration`. See `examples/agents/120_agent_harness_research.py` (#542)
+- `web_search_tool()` and `web_fetch_tool()`: the server's web search and page reader as agent tools, run by the server with no worker. `web_search_tool(model=...)` picks the model that runs the search; by default it is the agent's own (#542)
+- `TaskContext.configuration`: the `Configuration` of the worker that polled the task, so a worker function can call the same server with the same keys. `current_task_context()` returns the running task's context, or `None` outside a task where `get_task_context()` raises (#542)
+- `ToolContext.task_id` and `ToolContext.retried_task_id`: the Conductor task id of the tool call, and for a retry the id of the attempt before it. A redelivery keeps the task id and a retry gets a new one, so a tool can use the two to skip work an earlier attempt already did (#542)
 
 ### Changed
 
 - `TokenUsageTermination` limits the tokens of the whole execution: the root agent, every sub-agent and agent tool, and other LLM tasks the server runs. Alone or joined with `|`, on any agent, the server enforces it for the whole execution: every running agent loop ends after its current turn, and the execution ends `COMPLETED` with `limitReason` in its output. Before, it counted only the agent's own loop. Needs a server with execution token limits. LLM calls inside workers are not counted. See [termination conditions](docs/agents/concepts/termination.md#token-limits)
+- `ToolContext.agent_name` is the name of the workflow the tool task runs in, which for an agent or sub-agent is its name. Before, it was always empty (#542)
 
 ### Fixed
 
 - An agent with a termination condition and no worker tools (for example a round-robin team with `MaxMessageTermination`) started no workers, so its termination task was never polled and the execution ran until it timed out
 - The termination worker gets the server's `token_usage` input, so `TokenUsageTermination` can fire
+- `stream()` ended at the first ERROR event, including one for a failed task that the agent then recovered from, such as a rejected tool call it reissued. The stream now ends at an ERROR only when the execution has ended, and `AgentResult` reports `COMPLETED` when the execution completes after such an ERROR. Before, the workers stopped while the execution was still running, and it stalled (#542)
 
 ## [2.1.0]
 
