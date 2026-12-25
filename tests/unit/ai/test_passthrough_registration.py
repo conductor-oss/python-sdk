@@ -61,6 +61,80 @@ class TestPassthroughTaskDef:
         assert td.name == "my_graph"
 
 
+def _passthrough_entry(credential_names):
+    """A PassthroughWorkerEntry with a picklable payload, as the spawn probe needs."""
+    from conductor.ai.agents.runtime._worker_entries import PassthroughWorkerEntry
+
+    return PassthroughWorkerEntry(
+        "conductor.ai.agents.frameworks.langgraph",
+        "make_langgraph_worker",
+        {"graph": "stand-in"},
+        "my_graph",
+        "http://testserver:8080/api",
+        "my_key",
+        "my_secret",
+        credential_names=credential_names,
+    )
+
+
+class TestPassthroughCredentialStamping:
+    """The passthrough TaskDef must carry the credential names in runtimeMetadata,
+    otherwise the host never delivers the values to the worker."""
+
+    def test_entry_exposes_credential_names_passed_to_the_factory(self):
+        assert _passthrough_entry(["GITHUB_TOKEN"]).credential_names == ["GITHUB_TOKEN"]
+        assert _passthrough_entry(None).credential_names is None
+
+    def test_credential_names_survive_pickling_into_a_spawned_worker(self):
+        import pickle
+
+        entry = pickle.loads(pickle.dumps(_passthrough_entry(["GITHUB_TOKEN"])))
+
+        assert entry.credential_names == ["GITHUB_TOKEN"]
+
+    def test_build_passthrough_func_entry_exposes_credentials(self):
+        from conductor.ai.agents.runtime.runtime import AgentRuntime
+        from conductor.client.configuration.configuration import Configuration
+
+        runtime = AgentRuntime.__new__(AgentRuntime)
+        runtime._conductor_config = Configuration(server_api_url="http://testserver:8080/api")
+        runtime._auth_key = "my_key"
+        runtime._auth_secret = "my_secret"
+
+        entry = runtime._build_passthrough_func(
+            MagicMock(), "langgraph", "my_graph", credentials=["GITHUB_TOKEN"]
+        )
+
+        assert entry.credential_names == ["GITHUB_TOKEN"]
+
+    @pytest.mark.parametrize(
+        ("credential_names", "runtime_metadata"),
+        [(["GITHUB_TOKEN", "OPENAI_API_KEY"], ["GITHUB_TOKEN", "OPENAI_API_KEY"]), (None, None)],
+    )
+    def test_register_passthrough_worker_stamps_runtime_metadata(
+        self, credential_names, runtime_metadata
+    ):
+        from conductor.ai.agents.frameworks.serializer import WorkerInfo
+        from conductor.ai.agents.runtime.config import AgentConfig
+        from conductor.ai.agents.runtime.runtime import AgentRuntime
+
+        runtime = AgentRuntime.__new__(AgentRuntime)
+        runtime._config = AgentConfig(auto_start_workers=False)
+        worker = WorkerInfo(
+            name="my_graph",
+            description="",
+            input_schema={},
+            func=_passthrough_entry(credential_names),
+        )
+
+        with patch("conductor.client.worker.worker_task.worker_task") as mock_worker_task:
+            runtime._register_passthrough_worker(worker)
+
+        task_def = mock_worker_task.call_args.kwargs["task_def"]
+        assert task_def.name == "my_graph"
+        assert task_def.runtime_metadata == runtime_metadata
+
+
 class TestSerializeAgentFuncPlaceholder:
     def test_serialize_langgraph_returns_func_none_placeholder(self):
         """serialize_langgraph returns func=None; _build_passthrough_func fills it later.
