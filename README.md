@@ -58,7 +58,7 @@ npm install -g @conductor-oss/conductor-skills && conductor-skills --all
 | Orchestrate several agents with handoffs, pipelines, parallel fan-out, or plan-and-execute | [Agent orchestration, on both levels](#agent-orchestration-on-both-levels) |
 | Keep my LangGraph or LangChain agent and make it durable and persistent | [Coming from LangGraph or LangChain](#coming-from-langgraph-or-langchain) |
 | See how this differs from Temporal | [Coming from Temporal](#coming-from-temporal) |
-| Make my Google ADK, OpenAI Agents, or Claude Agent SDK agent durable | [Use framework bridges](#framework-bridges) |
+| Make my Google ADK, OpenAI Agents, Claude Agent SDK, or Strands agent durable | [Use framework bridges](#framework-bridges) |
 | Deploy agents and serve them in production | [Deploy and serve](#deploy-and-serve) |
 | Build a durable workflow and Python worker | [Run the core hello-world example](#workflow-and-worker-quickstart) |
 | Browse all examples | [Agent examples](examples/agents/README.md) · [Core examples](docs/examples.md) |
@@ -113,7 +113,7 @@ The Docker server UI is available at [http://localhost:1234](http://localhost:12
 | **Waits cost nothing** | A human approval, timer, or external signal can wait for days or months. The run sits in storage and holds no application threads. |
 | **Tools are distributed tasks** | Each `@tool` call is a Conductor task with its own retries and timeouts. Scale tool workers independently of the agents that call them. |
 | **Plans that survive restarts** | Define the agent graph in Python or let an LLM plan it at runtime. Conductor executes each plan as a durable sub-workflow, not a transient in-process loop. |
-| **Bring your framework** | Keep your Google ADK, LangChain, LangGraph, OpenAI Agents, or Claude Agent SDK agent. The SDK runs it as a durable, inspectable execution. |
+| **Bring your framework** | Keep your Google ADK, LangChain, LangGraph, OpenAI Agents, Claude Agent SDK, or Strands agent. The SDK runs it as a durable, inspectable execution. |
 | **See every run** | Inspect each step's input, output, timing, and retries in the UI or API. Pause, resume, retry, or terminate any run. |
 | **Open source, no lock-in** | Apache 2.0, created at Netflix. Run against self-hosted Conductor OSS or a hosted Orkes cluster. |
 
@@ -208,6 +208,7 @@ pip install conductor-python
 | `conductor-python[langgraph]` | LangGraph bridge |
 | `conductor-python[openai-agents]` | OpenAI Agents bridge |
 | `conductor-python[claude]` | Claude Agent SDK bridge |
+| `conductor-python[strands]` | Strands Agents bridge |
 
 ## AI agent quickstart
 
@@ -286,7 +287,7 @@ Once deployed, an agent is also a step in any Conductor workflow. The server exp
 
 Keep using the Python agent framework your team already knows. Pass the agent or graph you already built to `AgentRuntime`, and Conductor runs it as a durable, inspectable execution.
 
-The SDK bridges native [Google ADK](docs/agents/frameworks/google-adk.md), [LangChain](docs/agents/frameworks/langchain.md), [LangGraph](docs/agents/frameworks/langgraph.md), [OpenAI Agents](docs/agents/frameworks/openai.md), and [Claude Agent SDK](docs/agents/frameworks/claude-agent-sdk.md) agents into durable Conductor agents. For LangGraph and LangChain, start at [Coming from LangGraph or LangChain](#coming-from-langgraph-or-langchain). Runnable samples: [LangGraph](examples/agents/langgraph/README.md) · [Google ADK](examples/agents/adk/README.md) · [OpenAI Agents](examples/agents/openai/README.md).
+The SDK bridges native [Google ADK](docs/agents/frameworks/google-adk.md), [LangChain](docs/agents/frameworks/langchain.md), [LangGraph](docs/agents/frameworks/langgraph.md), [OpenAI Agents](docs/agents/frameworks/openai.md), [Claude Agent SDK](docs/agents/frameworks/claude-agent-sdk.md), and [Strands Agents](docs/agents/frameworks/strands.md) agents into durable Conductor agents. For LangGraph and LangChain, start at [Coming from LangGraph or LangChain](#coming-from-langgraph-or-langchain). Runnable samples: [LangGraph](examples/agents/langgraph/README.md) · [Google ADK](examples/agents/adk/README.md) · [OpenAI Agents](examples/agents/openai/README.md) · [Strands Agents](examples/agents/strands/README.md).
 
 ### Deploy and serve
 
@@ -324,7 +325,7 @@ Prefer no agent code? Build the loop in the workflow itself with the native LLM,
 | Add tools and human approval | [Agent tools](docs/agents/concepts/tools.md) · [streaming and approval](docs/agents/concepts/streaming-hitl.md) |
 | Orchestrate multiple agents | [Multi-agent strategies](docs/agents/concepts/multi-agent.md) · [termination](docs/agents/concepts/termination.md) |
 | Constrain and validate agent output | [Guardrails](docs/agents/concepts/guardrails.md) · [structured output](docs/agents/concepts/structured-output.md) |
-| Use another agent framework | [Google ADK](docs/agents/frameworks/google-adk.md) · [LangChain](docs/agents/frameworks/langchain.md) · [LangGraph](docs/agents/frameworks/langgraph.md) · [OpenAI Agents](docs/agents/frameworks/openai.md) · [Claude Agent SDK](docs/agents/frameworks/claude-agent-sdk.md) |
+| Use another agent framework | [Google ADK](docs/agents/frameworks/google-adk.md) · [LangChain](docs/agents/frameworks/langchain.md) · [LangGraph](docs/agents/frameworks/langgraph.md) · [OpenAI Agents](docs/agents/frameworks/openai.md) · [Claude Agent SDK](docs/agents/frameworks/claude-agent-sdk.md) · [Strands Agents](docs/agents/frameworks/strands.md) |
 | Deploy, serve, and run Conductor agents | [Agent runtime modes](docs/agents/concepts/deploy-serve-run.md) · [scheduling](docs/agents/concepts/scheduling.md) |
 | Implement and scale Python workers | [Workers guide](docs/workers.md) · [reliability](docs/reliability.md) |
 | Define and evolve workflows | [Workflows guide](docs/workflows.md) · [lifecycle/versioning](docs/workflow-lifecycle.md) |

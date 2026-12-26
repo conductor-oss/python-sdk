@@ -41,6 +41,12 @@ def detect_framework(agent_obj: Any) -> Optional[str]:
     # since skill agents are Agent instances with a _framework marker.
     if hasattr(agent_obj, "_framework") and agent_obj._framework == "skill":
         return "skill"
+    # Strands: the strands_agent(factory) wrapper, or any class from the strands
+    # package, including a user's Agent subclass.
+    if getattr(agent_obj, "_framework", None) == "strands" or any(
+        cls.__module__.startswith("strands.") for cls in type(agent_obj).__mro__
+    ):
+        return "strands"
 
     # Native Agent — check for claude-code model first
     from conductor.ai.agents.agent import Agent
@@ -118,6 +124,10 @@ def serialize_agent(agent_obj: Any) -> Tuple[Dict[str, Any], List[WorkerInfo]]:
         return serialize_claude_agent_sdk(agent_obj)
     if framework == "skill":
         return _serialize_skill(agent_obj)
+    if framework == "strands":
+        from conductor.ai.agents.frameworks.strands import serialize_strands
+
+        return serialize_strands(agent_obj)
 
     workers: List[WorkerInfo] = []
     seen: Set[int] = set()  # Prevent infinite recursion on circular refs
