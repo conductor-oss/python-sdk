@@ -1115,24 +1115,7 @@ class AgentRuntime:
             # Pre-register framework agent workers (e.g. Google ADK, OpenAI) so
             # all workers land in _decorated_functions before the first
             # TaskHandler is created — avoids incremental fork() on macOS.
-            from conductor.ai.agents.frameworks.serializer import serialize_agent
-            from conductor.ai.agents.runtime._dispatch import make_tool_worker
-            from conductor.ai.agents.runtime._worker_entries import probe_spawn_safety
-            from conductor.client.worker.worker_task import worker_task
-
-            _, workers = serialize_agent(agent)
-            for w in workers:
-                wrapper = make_tool_worker(w.func, w.name)
-                probe_spawn_safety(wrapper, w.name, group="tools")
-                worker_task(
-                    task_definition_name=w.name,
-                    task_def=_default_task_def(w.name),
-                    register_task_def=True,
-                    overwrite_task_def=True,
-                    lease_extend_enabled=True,
-                )(wrapper)
-            if workers:
-                self._registered_tool_names.update(w.name for w in workers)
+            self._serve_framework_workers(agent, framework, start_polling=False)
             return
 
         # Auto-register integrations if enabled
@@ -2495,12 +2478,15 @@ class AgentRuntime:
 
     # ── Serve (runtime worker service) ─────────────────────────────
 
-    def _serve_framework_workers(self, agent_obj: Any, framework: str) -> None:
+    def _serve_framework_workers(
+        self, agent_obj: Any, framework: str, *, start_polling: bool = True
+    ) -> None:
         """Register workers for a foreign framework agent (LangGraph, etc.).
 
         Mirrors the worker registration in ``_start_framework`` without
         starting an execution — serialize the agent, detect the
-        serialization path, and register the appropriate workers.
+        serialization path, and register the appropriate workers. With
+        ``start_polling=False`` the workers start with the next ``start()``.
         """
         from conductor.ai.agents.frameworks.serializer import serialize_agent
 
@@ -2509,11 +2495,11 @@ class AgentRuntime:
         if workers and workers[0].func is None:
             worker = workers[0]
             worker.func = self._build_passthrough_func(agent_obj, framework, worker.name)
-            self._register_passthrough_worker(worker)
+            self._register_passthrough_worker(worker, start_polling=start_polling)
         elif "_graph" in raw_config:
-            self._register_graph_workers(raw_config, workers)
+            self._register_graph_workers(raw_config, workers, start_polling=start_polling)
         else:
-            self._register_framework_workers(workers)
+            self._register_framework_workers(workers, start_polling=start_polling)
 
     def serve(
         self,
@@ -3274,7 +3260,11 @@ class AgentRuntime:
         return execution_id
 
     def _register_framework_workers(
-        self, workers: list, credentials: Optional[List[str]] = None
+        self,
+        workers: list,
+        credentials: Optional[List[str]] = None,
+        *,
+        start_polling: bool = True,
     ) -> None:
         """Register extracted callable workers from a foreign framework agent."""
         if not workers:
@@ -3303,7 +3293,7 @@ class AgentRuntime:
         # Start worker polling if needed — guarded by a lock so that concurrent
         # calls from run_all.py's thread pool don't race on _workers_started /
         # _registered_tool_names and leave some workers unstarted (pollCount=0).
-        if self._config.auto_start_workers:
+        if start_polling and self._config.auto_start_workers:
             with self._worker_start_lock:
                 new_names = {w.name for w in workers}
                 new_workers = new_names - self._registered_tool_names
@@ -3320,7 +3310,7 @@ class AgentRuntime:
                 elif new_workers:
                     self._worker_manager.start()
 
-    def _register_passthrough_worker(self, worker: Any) -> None:
+    def _register_passthrough_worker(self, worker: Any, *, start_polling: bool = True) -> None:
         """Register a pre-wrapped framework passthrough worker (LangGraph/LangChain).
 
         Unlike _register_framework_workers, this does NOT call make_tool_worker —
@@ -3348,7 +3338,7 @@ class AgentRuntime:
         )(worker.func)
         logger.debug("Registered passthrough worker '%s'", worker.name)
 
-        if self._config.auto_start_workers:
+        if start_polling and self._config.auto_start_workers:
             with self._worker_start_lock:
                 is_new = worker.name not in self._registered_tool_names
                 if is_new:
@@ -3360,7 +3350,9 @@ class AgentRuntime:
                 elif is_new:
                     self._worker_manager.start()
 
-    def _register_graph_workers(self, raw_config: dict, workers: list) -> None:
+    def _register_graph_workers(
+        self, raw_config: dict, workers: list, *, start_polling: bool = True
+    ) -> None:
         """Register pre-wrapped graph-structure workers (node + router workers).
 
         Unlike _register_framework_workers, this does NOT call make_tool_worker —
@@ -3429,7 +3421,7 @@ class AgentRuntime:
             )(wrapped)
             logger.debug("Registered graph worker '%s' (llm_role=%s)", w.name, llm_role)
 
-        if self._config.auto_start_workers:
+        if start_polling and self._config.auto_start_workers:
             with self._worker_start_lock:
                 new_names = {w.name for w in workers}
                 new_workers = new_names - self._registered_tool_names

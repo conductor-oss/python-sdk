@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An agent with a termination condition and no worker tools (for example a round-robin team with `MaxMessageTermination`) started no workers, so its termination task was never polled and the execution ran until it timed out
 - The termination worker gets the server's `token_usage` input, so `TokenUsageTermination` can fire
+- `AgentRuntime.prepare()` works with framework agents that run whole in a worker (Strands `strands_agent()`, LangChain, LangGraph, Claude Agent SDK) and with LangGraph graphs. Before, it raised an error or registered workers that couldn't run
 
 ## [2.1.0]
 
