@@ -124,6 +124,21 @@ class TestAgentConfigSerializer:
         assert g["model"] == "openai/gpt-4o"
         assert g["policy"] == "No harmful content"
 
+    def test_serialize_termination_time_limit(self):
+        from conductor.ai.agents.agent import Agent
+        from conductor.ai.agents.termination import TimeLimitTermination, TokenUsageTermination
+
+        agent = Agent(
+            name="test",
+            model="openai/gpt-4o",
+            termination=TimeLimitTermination(max_seconds=600)
+            | TokenUsageTermination(max_total_tokens=1000),
+        )
+        config = self.serializer.serialize(agent)
+
+        time_limit = config["termination"]["conditions"][0]
+        assert time_limit == {"type": "time_limit", "maxSeconds": 600}
+
     def test_serialize_termination_text_mention(self):
         """TextMentionTermination serializes correctly."""
         from conductor.ai.agents.agent import Agent

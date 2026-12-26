@@ -7,8 +7,8 @@ name: Agent E2E
 # a live server with `pytest tests/integration/ai`.
 #
 # These tests call real LLMs via the OPENAI_API_KEY / ANTHROPIC_API_KEY
-# repo secrets. Fork PRs cannot see repo secrets, so for them the run
-# fails at the silently-empty guard rather than passing vacuously.
+# repo secrets. Fork PRs can't see them, so the job skips fork PRs. To test
+# one, review it, push it to a branch here and dispatch this workflow there.
 
 on: [pull_request, workflow_dispatch]
 
@@ -27,6 +27,7 @@ env:
 
 jobs:
   agent-e2e:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
