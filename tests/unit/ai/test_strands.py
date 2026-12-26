@@ -304,6 +304,12 @@ class TestDetection:
         swarm = Swarm([Agent(name="a", callback_handler=None), Agent(name="b", callback_handler=None)])
         assert detect_framework(swarm) == "strands"
 
+    def test_agent_subclass_is_strands_and_rejected(self):
+        agent = _CustomAgent(name="custom", model=BedrockModel(model_id="m"), callback_handler=None)
+        assert detect_framework(agent) == "strands"
+        with pytest.raises(ValueError, match="an Agent subclass, _CustomAgent"):
+            serialize_agent(agent)
+
     def test_serialize_agent_dispatches_to_strands(self):
         raw, _ = serialize_agent(_bedrock_agent())
         assert raw["schema"] == "strands/v1"
