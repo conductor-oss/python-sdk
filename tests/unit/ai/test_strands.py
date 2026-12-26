@@ -12,7 +12,7 @@ import pickle
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Literal, Optional
 
 import pytest
 
@@ -35,6 +35,7 @@ from strands.plugins import Plugin
 from strands.session.file_session_manager import FileSessionManager
 from strands.telemetry.metrics import EventLoopMetrics
 from strands.tools.executors import SequentialToolExecutor
+from strands.tools.tools import PythonAgentTool
 
 from conductor.ai.agents.frameworks import strands as strands_fw
 from conductor.ai.agents.frameworks.serializer import detect_framework, serialize_agent
@@ -123,6 +124,36 @@ def order_item(item: Item) -> str:
     return item.name
 
 
+@tool
+def search(query: str, limit: int, mode: Literal["fast", "deep"] = "fast") -> str:
+    """Search the catalog."""
+    return query
+
+
+@tool
+def find_item(name: str) -> Item:
+    """Find an item."""
+    return Item(name=name)
+
+
+@tool
+def lookup_streaming(term: str):
+    """Look up a term, streaming results."""
+    yield term
+
+
+@tool
+async def lookup_streaming_async(term: str):
+    """Look up a term, streaming results asynchronously."""
+    yield term
+
+
+def _non_decorated_tool():
+    """A tool that isn't an @tool function, as MCP and module tools are."""
+    spec = {"name": "remote_lookup", "description": "Remote.", "inputSchema": {"json": LOOKUP_SCHEMA}}
+    return PythonAgentTool("remote_lookup", spec, lambda tool_use, **kwargs: None)
+
+
 class ScriptedModel(Model):
     """Replies with canned turns: {"text": ...} or {"tool": name, "input": {...}}."""
 
@@ -203,6 +234,16 @@ def build_interrupting_swarm():
     return Swarm([build_interrupting_agent()])
 
 
+def build_graph_with_a_swarm_inside():
+    # No callback_handler: these agents get Strands' console printer.
+    builder = GraphBuilder()
+    builder.add_node(Swarm([Agent(name="inner", model=ScriptedModel([{"text": "inner done"}]))]), "team")
+    builder.add_node(Agent(name="outer", model=ScriptedModel([{"text": "outer done"}])), "last")
+    builder.add_edge("team", "last")
+    builder.set_max_node_executions(5)
+    return builder.build()
+
+
 class _RemoteAgent:
     """A non-Agent Graph node, such as an A2AAgent (satisfies strands' AgentBase)."""
 
@@ -237,6 +278,15 @@ CACHED_AGENT = Agent(name="cached", model=ScriptedModel([{"text": "first"}, {"te
 
 def build_cached_agent():
     return CACHED_AGENT
+
+
+def build_agent_with_long_tool_input():
+    return Agent(
+        name="long_input",
+        model=ScriptedModel([{"tool": "lookup", "input": {"term": "x" * 5000}}, {"text": "done"}]),
+        tools=[lookup],
+        callback_handler=None,
+    )
 
 
 def build_agent_with_list_tool_input():
@@ -326,6 +376,22 @@ class TestTranslate:
         assert [w.name for w in workers] == ["lookup"]
         assert workers[0].func is lookup._tool_func
         assert workers[0].input_schema == LOOKUP_SCHEMA
+
+    def test_sends_the_schema_strands_generates_for_an_ordinary_tool(self):
+        raw, workers = serialize_strands(_bedrock_agent(tools=[search]))
+        [sent] = raw["agent"]["tools"]
+        schema = sent["input_schema"]
+
+        assert sent["description"] == "Search the catalog."
+        assert schema["type"] == "object"
+        assert {name: prop["type"] for name, prop in schema["properties"].items()} == {
+            "query": "string",
+            "limit": "integer",
+            "mode": "string",
+        }
+        assert schema["properties"]["mode"]["enum"] == ["fast", "deep"]
+        assert schema["required"] == ["query", "limit"]
+        assert workers[0].input_schema == schema
 
     def test_tool_worker_is_importable_by_qualified_name(self):
         _, workers = serialize_strands(_bedrock_agent())
@@ -474,12 +540,21 @@ class TestTranslationBlockers:
         assert translation_blockers(_bedrock_agent()) == []
 
     def test_tool_with_json_typed_parameters_has_none(self):
-        assert translation_blockers(_bedrock_agent(tools=[lookup_annotated])) == []
+        assert translation_blockers(_bedrock_agent(tools=[lookup_annotated, search])) == []
+
+    def test_tool_return_type_does_not_block(self):
+        assert translation_blockers(_bedrock_agent(tools=[find_item])) == []
+
+    def test_unset_model_setting_does_not_block(self):
+        model = _stub_model("OllamaModel", {"model_id": "llama", "top_p": None})
+
+        assert translation_blockers(_bedrock_agent(model=model)) == []
 
     def test_default_agent_has_none(self):
         # A default Agent carries Strands' own plugins and hooks; if a Strands release
         # adds more, this fails before users see every agent refused.
         assert translation_blockers(Agent(callback_handler=None)) == []
+        assert translation_blockers(Agent()) == []  # with the default console printer
 
     @pytest.mark.parametrize(
         ("build", "blocker"),
@@ -496,6 +571,12 @@ class TestTranslationBlockers:
                 "a content-block system prompt",
             ),
             (lambda: _bedrock_agent(tools=[lookup_async]), "tool 'lookup_async' is async"),
+            (lambda: _bedrock_agent(tools=[lookup_streaming]), "tool 'lookup_streaming' streams results"),
+            (lambda: _bedrock_agent(tools=[lookup_streaming_async]), "tool 'lookup_streaming_async' is async"),
+            (
+                lambda: _bedrock_agent(tools=[_non_decorated_tool()]),
+                "tool 'remote_lookup' (PythonAgentTool; only @tool functions translate)",
+            ),
             (lambda: _bedrock_agent(tools=[lookup_with_context]), "tool 'lookup_with_context' takes a ToolContext"),
             (lambda: _bedrock_agent(tools=[lookup_with_agent]), "tool 'lookup_with_agent' takes the agent"),
             (_closure_tool_agent, "tool 'local_lookup' is not importable by qualified name"),
@@ -576,6 +657,10 @@ class TestTranslationBlockers:
         assert "tool 'lookup_async' is async" in message
         assert "def build_agent():" in message
         assert "strands_agent(build_agent, name='research_assistant')" in message
+
+    def test_rejected_agent_without_its_own_name_gets_a_placeholder(self):
+        with pytest.raises(ValueError, match=r"strands_agent\(build_agent, name='my_agent'\)"):
+            serialize_strands(Agent(tools=[lookup_async], callback_handler=None))
 
 
 class TestStrandsVersionDrift:
@@ -722,6 +807,37 @@ class TestPassthroughWorker:
 
         assert agent.callback_handler is null_callback_handler
 
+    def test_keeps_a_callback_handler_the_user_set(self):
+        def handler(**kwargs):
+            pass
+
+        agent = Agent(callback_handler=handler)
+        strands_fw._silence(agent)
+
+        assert agent.callback_handler is handler
+
+    def test_swarm_inside_a_graph_reports_every_agent_and_prints_nothing(self, capsys):
+        worker = make_strands_worker(build_graph_with_a_swarm_inside, "graph", "http://s/api", "k", "s")
+
+        with patch.object(strands_fw, "_push_event_nonblocking") as push:
+            result = worker(_task())
+
+        assert result.status.name == "COMPLETED", result.reason_for_incompletion
+        assert "inner done" in result.output_data["result"]
+        assert "outer done" in result.output_data["result"]
+        assert [call.args[1] for call in push.call_args_list] == [
+            {"type": "thinking", "content": "inner"},
+            {"type": "thinking", "content": "outer"},
+        ]
+        assert capsys.readouterr().out == ""
+
+    def test_long_progress_text_is_shortened(self):
+        limit = strands_fw._TRUNCATE_CHARS
+
+        assert strands_fw._truncate("x" * limit) == "x" * limit
+        assert strands_fw._truncate("x" * (limit + 1)) == "x" * limit + "..."
+        assert strands_fw._truncate([1, 2]) == [1, 2]
+
     def test_interrupt_stops_without_retrying(self):
         worker = make_strands_worker(build_interrupting_agent, "approver", "http://s/api", "k", "s")
 
@@ -773,10 +889,21 @@ class TestPassthroughWorker:
     def test_progress_hook_never_fails_the_run(self):
         worker = make_strands_worker(build_agent_with_list_tool_input, "odd_input", "http://s/api", "k", "s")
 
-        with patch.object(strands_fw, "_push_event_nonblocking"):
+        with patch.object(strands_fw, "_push_event_nonblocking") as push:
             result = worker(_task())
 
         assert result.status.name == "COMPLETED", result.reason_for_incompletion
+        events = [call.args[1] for call in push.call_args_list]
+        assert {"type": "tool_call", "toolName": "lookup", "args": [1, 2]} in events
+
+    def test_long_tool_input_is_shortened_in_progress_events(self):
+        worker = make_strands_worker(build_agent_with_long_tool_input, "long_input", "http://s/api", "k", "s")
+
+        with patch.object(strands_fw, "_push_event_nonblocking") as push:
+            worker(_task())
+
+        [event] = [call.args[1] for call in push.call_args_list if call.args[1]["type"] == "tool_call"]
+        assert event["args"] == {"term": "x" * strands_fw._TRUNCATE_CHARS + "..."}
 
     def test_factory_returning_something_else_fails_the_task(self):
         worker = make_strands_worker(build_not_an_agent, "bad", "http://s/api", "k", "s")
