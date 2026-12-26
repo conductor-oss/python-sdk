@@ -24,26 +24,10 @@ EXAMPLES = Path(__file__).resolve().parents[3] / "examples" / "agents" / "strand
 TRANSLATED_PORTS = {"00", "01", "02", "05", "06", "08", "09", "15", "16", "18", "35"}
 PORTS = sorted(path.name for path in EXAMPLES.glob("[0-9][0-9]_*.py"))
 
-MODES = {
-    **{name: "translate" if name[:2] in TRANSLATED_PORTS else "passthrough" for name in PORTS},
-    "01-first-agent/first_agent.py": "translate",
-    "02-tools/tools.py": "translate",
-    "03-model-providers/model_providers.py": "translate",
-    "04-mcp-tools/mcp_agent.py": "passthrough",
-    "05-streaming/streaming.py": "translate",
-    "06-agents-as-tools/agents_as_tools.py": "passthrough",
-    "07-swarm/swarm.py": "passthrough",
-    "08-graph/graph.py": "passthrough",
-    "09-hooks/hooks.py": "passthrough",
-    "10-plugins/plugins.py": "passthrough",
-    "11-conversation-management/conversation_management.py": "passthrough",
-    "12-structured-output/structured_output.py": "passthrough",
-    "13-session-management/session_management.py": "passthrough",
-    "14-deploy-and-serve/serve.py": "translate",
-}
+MODES = {name: "translate" if name[:2] in TRANSLATED_PORTS else "passthrough" for name in PORTS}
 
 # Scripts without an agent of their own.
-HELPERS = {"example_model.py", "example_graph.py", "example_swarm.py", "run_all.py", "04-mcp-tools/weather_server.py", "14-deploy-and-serve/run_by_name.py"}
+HELPERS = {"example_model.py", "example_graph.py", "example_swarm.py", "run_all.py"}
 
 
 @pytest.fixture(autouse=True)
@@ -76,13 +60,6 @@ def test_every_example_is_checked():
     scripts = {str(path.relative_to(EXAMPLES)) for path in EXAMPLES.rglob("*.py")}
 
     assert scripts == set(MODES) | HELPERS
-
-
-def test_every_example_folder_has_a_readme():
-    folders = [path for path in EXAMPLES.iterdir() if path.is_dir() and path.name[:2].isdigit()]
-
-    assert folders
-    assert [f.name for f in folders if not (f / "README.md").exists()] == []
 
 
 # ── Ports of the ADK examples ────────────────────────────────────────────
