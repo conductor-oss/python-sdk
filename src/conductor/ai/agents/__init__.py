@@ -202,6 +202,7 @@ from conductor.ai.agents.termination import (
     TerminationCondition,
     TerminationResult,
     TextMentionTermination,
+    TimeLimitTermination,
     TokenUsageTermination,
 )
 
@@ -314,6 +315,7 @@ __all__ = [
     "StopMessageTermination",
     "MaxMessageTermination",
     "TokenUsageTermination",
+    "TimeLimitTermination",
     # Scheduling
     "Schedule",
     "ScheduleInfo",

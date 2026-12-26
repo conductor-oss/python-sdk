@@ -37,7 +37,7 @@ description = "Reusable constraint types to use with typing.Annotated"
 optional = true
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "annotated_types-0.7.0-py3-none-any.whl", hash = "sha256:1f02e8b43a8fbbc3f3e0d4f0f4bfc8131bcb4eebe8849b8e5c773f3a1c582a53"},
     {file = "annotated_types-0.7.0.tar.gz", hash = "sha256:aff07c09a53a08bc8cfccb9c85b05f1aa9a2a6f23728d790723543408344ce89"},
@@ -45,15 +45,15 @@ files = [
 
 [[package]]
 name = "anthropic"
-version = "0.116.0"
+version = "0.125.0"
 description = "The official Python library for the anthropic API"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"anthropic\" or extra == \"agents\""
+markers = "extra == \"langchain-anthropic\" or extra == \"agents\" or extra == \"anthropic\""
 files = [
-    {file = "anthropic-0.116.0-py3-none-any.whl", hash = "sha256:6c0a7698e8d652455da3499978279bb2588c7264d0a35be3666009a4258c8256"},
-    {file = "anthropic-0.116.0.tar.gz", hash = "sha256:5fc248fbb9fe03ef686f8a774f81586bca31a043260aab88b387ea3660f4a396"},
+    {file = "anthropic-0.125.0-py3-none-any.whl", hash = "sha256:3486013602eca76d8b12540764e53654f02cf4951110bca86cf06e67428a9f21"},
+    {file = "anthropic-0.125.0.tar.gz", hash = "sha256:e0cdd336580cb7411c1cdab69f80973e9bf4bff7f8e08141811d46307d45c682"},
 ]
 
 [package.dependencies]
@@ -63,14 +63,15 @@ docstring-parser = ">=0.15,<1"
 httpx = ">=0.25.0,<1"
 jiter = ">=0.4.0,<1"
 pydantic = ">=1.9.0,<3"
-sniffio = "*"
+sniffio = ">=1,<2"
 typing-extensions = ">=4.14,<5"
 
 [package.extras]
-aiohttp = ["aiohttp", "httpx-aiohttp (>=0.1.9)"]
-aws = ["boto3 (>=1.28.57)", "botocore (>=1.31.57)"]
-bedrock = ["boto3 (>=1.28.57)", "botocore (>=1.31.57)"]
-mcp = ["mcp (>=1.0) ; python_version >= \"3.10\""]
+aiohttp = ["aiohttp (>=3,<4)", "httpx-aiohttp (>=0.1.9,<1)"]
+aws = ["boto3 (>=1.28.57,<2)", "botocore (>=1.31.57,<2)"]
+bedrock = ["boto3 (>=1.28.57,<2)", "botocore (>=1.31.57,<2)"]
+google-cloud = ["google-auth[requests] (>=2,<3)"]
+mcp = ["mcp (>=1.0,<3) ; python_version >= \"3.10\""]
 vertex = ["google-auth[requests] (>=2,<3)"]
 webhooks = ["standardwebhooks (>=1.0.1,<2)"]
 
@@ -210,19 +211,19 @@ files = [
 
 [[package]]
 name = "boto3"
-version = "1.44.23"
+version = "1.45.8"
 description = "The AWS SDK for Python (Boto3)"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"strands\" or extra == \"agents\""
 files = [
-    {file = "boto3-1.44.23-py3-none-any.whl", hash = "sha256:f26832f5e8cc798122c6933390256bf08c741e3b28ec58054dad1947b0d2364f"},
-    {file = "boto3-1.44.23.tar.gz", hash = "sha256:9f0b1f57a34c8d134fd2ad8913c143c9e9ba472cbe32259ae0a19b0fe67b003e"},
+    {file = "boto3-1.45.8-py3-none-any.whl", hash = "sha256:a431015e3ceb770c82c8742c43ab0371045576f36931ed9701698602d20dd974"},
+    {file = "boto3-1.45.8.tar.gz", hash = "sha256:0e86307c47e7306b8625554d3c611e5a13024864c7bca670dd25211f20977b22"},
 ]
 
 [package.dependencies]
-botocore = ">=1.44.23,<1.45.0"
+botocore = ">=1.45.8,<1.46.0"
 jmespath = ">=0.7.1,<2.0.0"
 s3transfer = ">=0.19.0,<0.20.0"
 
@@ -231,24 +232,24 @@ crt = ["botocore[crt] (>=1.21.0,<2.0a0)"]
 
 [[package]]
 name = "botocore"
-version = "1.44.23"
+version = "1.45.8"
 description = "Low-level, data-driven core of boto 3."
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"strands\" or extra == \"agents\""
 files = [
-    {file = "botocore-1.44.23-py3-none-any.whl", hash = "sha256:881ae605df66fd9e45da8c8147ca20807a553bdf253da7432321db5c51b4bac8"},
-    {file = "botocore-1.44.23.tar.gz", hash = "sha256:839b05f77d46b7c2fda003c7274ae55bc3751516ad6213b707abf1687c3a6f4b"},
+    {file = "botocore-1.45.8-py3-none-any.whl", hash = "sha256:5f17347946d1d13293c2ffba1b8c3ea614adf7a1e55f15190db1325527f05464"},
+    {file = "botocore-1.45.8.tar.gz", hash = "sha256:af24fc2f48b7219ebf327d277c0f1be9bced28151f8a3635e98a5c3c8f4f48b6"},
 ]
 
 [package.dependencies]
 jmespath = ">=0.7.1,<2.0.0"
-python-dateutil = ">=2.1,<3.0.0"
+python-dateutil = ">=2.1,<5"
 urllib3 = ">=1.25.4,!=2.2.0,<3"
 
 [package.extras]
-crt = ["awscrt (==0.38.0)"]
+crt = ["awscrt (==0.38.3)"]
 
 [[package]]
 name = "certifi"
@@ -780,7 +781,7 @@ description = "Distro - an OS platform information API"
 optional = true
 python-versions = ">=3.6"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "distro-1.9.0-py3-none-any.whl", hash = "sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2"},
     {file = "distro-1.9.0.tar.gz", hash = "sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed"},
@@ -793,7 +794,7 @@ description = "Parse Python docstrings in reST, Google and Numpydoc format"
 optional = true
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "extra == \"anthropic\" or extra == \"agents\" or extra == \"strands\""
+markers = "extra == \"langchain-anthropic\" or extra == \"agents\" or extra == \"anthropic\" or extra == \"strands\""
 files = [
     {file = "docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b"},
     {file = "docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015"},
@@ -1094,6 +1095,29 @@ socks = ["socksio (==1.*)"]
 trio = ["trio (>=0.22.0,<1.0)"]
 
 [[package]]
+name = "httpcore2"
+version = "2.3.0"
+description = "A minimal low-level HTTP client."
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
+files = [
+    {file = "httpcore2-2.3.0-py3-none-any.whl", hash = "sha256:477e9e334f74e5240dcac002e890580f36a57d40ff0fb14cc9655731d23b8415"},
+    {file = "httpcore2-2.3.0.tar.gz", hash = "sha256:07327e251560960eea8e969d92d4c6a325feb13cca39e25340731336c3baf924"},
+]
+
+[package.dependencies]
+h11 = ">=0.16"
+truststore = ">=0.10"
+
+[package.extras]
+asyncio = ["anyio (>=4.5.0,<5.0)"]
+http2 = ["h2 (>=3,<5)"]
+socks = ["socksio (==1.*)"]
+trio = ["trio (>=0.22.0,<1.0)"]
+
+[[package]]
 name = "httpx"
 version = "0.28.1"
 description = "The next generation HTTP client."
@@ -1131,6 +1155,32 @@ files = [
     {file = "httpx_sse-0.4.3-py3-none-any.whl", hash = "sha256:0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc"},
     {file = "httpx_sse-0.4.3.tar.gz", hash = "sha256:9b1ed0127459a66014aec3c56bebd93da3c1bc8bb6618c8082039a44889a755d"},
 ]
+
+[[package]]
+name = "httpx2"
+version = "2.3.0"
+description = "The next generation HTTP client."
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
+files = [
+    {file = "httpx2-2.3.0-py3-none-any.whl", hash = "sha256:6f393663bdf6dbe7fe90118e3eb5b2bd024a675cae0390ac08cec9198812d8b7"},
+    {file = "httpx2-2.3.0.tar.gz", hash = "sha256:227e7c41d95a76d4077a52640564132777215fc3394e07b66a3116c33d668fa9"},
+]
+
+[package.dependencies]
+anyio = "*"
+httpcore2 = "2.3.0"
+idna = "*"
+truststore = ">=0.10"
+
+[package.extras]
+brotli = ["brotli ; platform_python_implementation == \"CPython\"", "brotlicffi ; platform_python_implementation != \"CPython\""]
+cli = ["click (==8.*)", "pygments (==2.*)", "rich (>=10,<15)"]
+http2 = ["h2 (>=3,<5)"]
+socks = ["socksio (==1.*)"]
+zstd = ["zstandard (>=0.18.0) ; python_version <= \"3.13\""]
 
 [[package]]
 name = "hyperframe"
@@ -1209,7 +1259,7 @@ description = "Fast iterable JSON parser."
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"anthropic\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"langchain-anthropic\" or extra == \"anthropic\""
 files = [
     {file = "jiter-0.16.0-cp310-cp310-macosx_10_12_x86_64.whl", hash = "sha256:c5fc4f8def331036a7b8e981b4347ebe409981edbc8308a5ea842b8c3614fa6c"},
     {file = "jiter-0.16.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:5a71d0d2014c3275043e1170bf3d4e771493cb0dcf07be54c567155f4d8ee64b"},
@@ -1376,7 +1426,7 @@ description = "Apply JSON-Patches (RFC 6902)"
 optional = true
 python-versions = ">=2.7, !=3.0.*, !=3.1.*, !=3.2.*, !=3.3.*, !=3.4.*, !=3.5.*, !=3.6.*"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "jsonpatch-1.33-py2.py3-none-any.whl", hash = "sha256:0ae28c0cd062bbd8b8ecc26d7d164fbbea9652a1a3693f3b956c1eae5145dade"},
     {file = "jsonpatch-1.33.tar.gz", hash = "sha256:9fcd4009c41e6d12348b4a0ff2563ba56a2923a7dfee731d004e212e1ee5030c"},
@@ -1392,7 +1442,7 @@ description = "Identify specific nodes in a JSON document (RFC 6901) "
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "jsonpointer-3.1.1-py3-none-any.whl", hash = "sha256:8ff8b95779d071ba472cf5bc913028df06031797532f08a7d5b602d8b2a488ca"},
     {file = "jsonpointer-3.1.1.tar.gz", hash = "sha256:0b801c7db33a904024f6004d526dcc53bbb8a4a0f4e32bfd10beadf60adf1900"},
@@ -1475,22 +1525,41 @@ together = ["langchain-together"]
 xai = ["langchain-xai"]
 
 [[package]]
+name = "langchain-anthropic"
+version = "1.5.5"
+description = "Integration package connecting Claude (Anthropic) APIs and LangChain"
+optional = true
+python-versions = "<4.0.0,>=3.10.0"
+groups = ["main"]
+markers = "extra == \"langchain-anthropic\" or extra == \"agents\""
+files = [
+    {file = "langchain_anthropic-1.5.5-py3-none-any.whl", hash = "sha256:7d3eee3b01db33640bf086064a72ee038bcc27a62f3d6f0ea0de0319bbbf48bc"},
+    {file = "langchain_anthropic-1.5.5.tar.gz", hash = "sha256:e8697f13b93fe95b7c7c17679f5d0143c239a8fcf45c0f498349c54482322dc9"},
+]
+
+[package.dependencies]
+anthropic = ">=0.120.0,<1.0.0"
+langchain-core = ">=1.5.4,<2.0.0"
+pydantic = ">=2.7.4,<3.0.0"
+
+[[package]]
 name = "langchain-core"
-version = "1.4.8"
+version = "1.6.13"
 description = "Building applications with LLMs through composability"
 optional = true
 python-versions = "<4.0.0,>=3.10.0"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
-    {file = "langchain_core-1.4.8-py3-none-any.whl", hash = "sha256:d84c28b05e3ba8d4271d0827aad5b592ccdaaf986e76768c23503f0a2045e8aa"},
-    {file = "langchain_core-1.4.8.tar.gz", hash = "sha256:5bf1f8411077c904182ad8f975943d36adcbf579c4e017b3a118b719229ebf9a"},
+    {file = "langchain_core-1.6.13-py3-none-any.whl", hash = "sha256:8605de6f84a49902ef6be03d6fe2a126e7dfc35184315989689f341181f0a8fb"},
+    {file = "langchain_core-1.6.13.tar.gz", hash = "sha256:756d8fd971cd7e3a5a19cf5453a81159351bd40cbfe62cbfe7e2ee3941008772"},
 ]
 
 [package.dependencies]
+httpx = ">=0.23.0,<1.0.0"
 jsonpatch = ">=1.33.0,<2.0.0"
 langchain-protocol = ">=0.0.17"
-langsmith = ">=0.3.45,<1.0.0"
+langsmith = ">=0.14.9,<1.0.0"
 packaging = ">=23.2.0"
 pydantic = ">=2.7.4,<3.0.0"
 pyyaml = ">=5.3.0,<7.0.0"
@@ -1523,7 +1592,7 @@ description = "Python bindings for the LangChain agent streaming protocol"
 optional = true
 python-versions = "<4.0.0,>=3.10.0"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "langchain_protocol-0.0.18-py3-none-any.whl", hash = "sha256:70b53a86fbf9cedc863555effe44da192ab02d556ddbf2cf95b8873adcf41b5a"},
     {file = "langchain_protocol-0.0.18.tar.gz", hash = "sha256:ec3e11782f1ed0c9db38e5a9ed01b0e7a0d3fba406faa8aef6594b73c56a63e6"},
@@ -1609,45 +1678,94 @@ websockets = ">=14,<17"
 
 [[package]]
 name = "langsmith"
-version = "0.9.8"
+version = "0.14.17"
 description = "Client library to connect to the LangSmith Observability and Evaluation Platform."
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "python_version == \"3.10\" and (extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\")"
 files = [
-    {file = "langsmith-0.9.8-py3-none-any.whl", hash = "sha256:098da9fc6c184284f17913cb813a41e28c5ab1508e90bd50db40c28166681017"},
-    {file = "langsmith-0.9.8.tar.gz", hash = "sha256:8c3d6a6d5246a3ea6d439b726d59edefba31dfb251de9eedb256119bbea4439e"},
+    {file = "langsmith-0.14.17-py3-none-any.whl", hash = "sha256:0aa2c79936c93c7cea9c55656f05e21cc5da715fecbdbda439d084adc08429be"},
+    {file = "langsmith-0.14.17.tar.gz", hash = "sha256:53efa2db8293d0a8d60efebe0945c595b635873774b302066ed0a746ddf87562"},
 ]
 
 [package.dependencies]
-anyio = ">=3.5.0"
-distro = ">=1.7.0"
-httpx = ">=0.23.0,<1"
+anyio = ">=3.5.0,<5"
+distro = ">=1.7.0,<2"
+httpx2 = ">=2,<3"
 orjson = {version = ">=3.9.14", markers = "platform_python_implementation != \"PyPy\""}
 packaging = ">=23.2"
 pydantic = ">=2,<3"
 requests = ">=2.0.0"
 requests-toolbelt = ">=1.0.0"
-sniffio = ">=1.1"
-typing-extensions = ">=4.0.0"
+sniffio = "*"
+typing-extensions = ">=4.14,<5"
 uuid-utils = ">=0.12.0,<1.0"
 websockets = ">=15.0"
 xxhash = ">=3.0.0"
 zstandard = ">=0.23.0"
 
 [package.extras]
+aiohttp = ["aiohttp (>=3.14.3,<4)", "httpx-aiohttp (>=0.1.9)"]
 claude-agent-sdk = ["claude-agent-sdk (>=0.1.0) ; python_version >= \"3.10\""]
+gemini-live = ["google-genai (>=1.75)"]
 google-adk = ["google-adk (>=1.0.0)", "wrapt (>=1.16.0)"]
-google-adk-live = ["google-adk (>=1.14.0)"]
+google-adk-live = ["google-adk (>=2.3.0)"]
 langsmith-pyo3 = ["langsmith-pyo3 (>=0.1.0rc2)"]
-livekit = ["cachetools (>=5.0.0)", "livekit-agents (>=1.0)", "opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)"]
+livekit = ["cachetools (>=5.0.0)", "livekit-agents (>=1.6)", "opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)"]
 openai-agents = ["openai-agents (>=0.0.3)"]
 openai-realtime = ["openai (>=1.50)", "openai-agents (>=0.0.3)"]
 otel = ["opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)"]
 pipecat = ["cachetools (>=5.0.0)", "opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)", "pipecat-ai (>=1.0) ; python_version >= \"3.11\""]
 pytest = ["pytest (>=7.0.0)", "rich (>=13.9.4)", "vcrpy (>=7.0.0)"]
+sandbox-auth = ["pyjwt[crypto] (>=2.8.0)"]
 strands-agents = ["opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)", "strands-agents (>=0.1.0)", "strands-agents-tools (>=0.2.0)"]
+vcr = ["vcrpy (>=7.0.0)"]
+
+[[package]]
+name = "langsmith"
+version = "0.16.2"
+description = "Client library to connect to the LangSmith Observability and Evaluation Platform."
+optional = true
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "python_version >= \"3.11\" and (extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\")"
+files = [
+    {file = "langsmith-0.16.2-py3-none-any.whl", hash = "sha256:9553b6fa4d7520d4a0e597ffa2630002b3d5878248baa815917dab2d3e89bc4c"},
+    {file = "langsmith-0.16.2.tar.gz", hash = "sha256:991592265e5ae7087d5ce0b77545ea593f0e4648e8f23178b12bb44be4ac3f96"},
+]
+
+[package.dependencies]
+anyio = ">=3.5.0,<5"
+distro = ">=1.7.0,<2"
+httpx2 = ">=2,<3"
+orjson = {version = ">=3.9.14", markers = "platform_python_implementation != \"PyPy\""}
+packaging = ">=23.2"
+pydantic = ">=2,<3"
+requests = ">=2.0.0"
+requests-toolbelt = ">=1.0.0"
+sniffio = "*"
+typing-extensions = ">=4.14,<5"
+uuid-utils = ">=0.12.0,<1.0"
+websockets = ">=15.0"
+xxhash = ">=3.0.0"
+zstandard = ">=0.23.0"
+
+[package.extras]
+aiohttp = ["aiohttp (>=3.14.3,<4)", "httpx-aiohttp (>=0.1.9)"]
+claude-agent-sdk = ["claude-agent-sdk (>=0.1.0)"]
+gemini-live = ["google-genai (>=1.75)"]
+google-adk = ["google-adk (>=1.0.0)", "wrapt (>=1.16.0)"]
+google-adk-live = ["google-adk (>=2.3.0)"]
+langsmith-pyo3 = ["langsmith-pyo3 (>=0.1.0rc2)"]
+livekit = ["cachetools (>=5.0.0)", "livekit-agents (>=1.6)", "opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)"]
+openai-agents = ["openai-agents (>=0.0.3)"]
+openai-realtime = ["openai (>=1.50)", "openai-agents (>=0.0.3)"]
+otel = ["opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)"]
+pipecat = ["cachetools (>=5.0.0)", "opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)", "pipecat-ai (>=1.0)"]
+pytest = ["pytest (>=7.0.0)", "rich (>=13.9.4)", "vcrpy (>=7.0.0)"]
+sandbox-auth = ["pyjwt[crypto] (>=2.8.0)"]
+strands-agents = ["opentelemetry-api (>=1.30.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0)", "opentelemetry-sdk (>=1.30.0)", "strands-agents (>=0.1.0)", "strands-agents-tools (>=0.2.0,<0.9)"]
 vcr = ["vcrpy (>=7.0.0)"]
 
 [[package]]
@@ -2076,7 +2194,7 @@ description = "Fast, correct Python JSON library supporting dataclasses, datetim
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "(extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\") and platform_python_implementation != \"PyPy\" or extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
 files = [
     {file = "orjson-3.11.9-cp310-cp310-macosx_10_15_x86_64.macosx_11_0_arm64.macosx_10_15_universal2.whl", hash = "sha256:135869ef917b8704ea0a94e01620e0c05021c15c52036e4663baffe75e72f8ce"},
     {file = "orjson-3.11.9-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:115ab5f5f4a0f203cc2a5f0fb09aee503a3f771aa08392949ab5ca230c4fbdbd"},
@@ -2225,7 +2343,7 @@ files = [
     {file = "packaging-25.0-py3-none-any.whl", hash = "sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484"},
     {file = "packaging-25.0.tar.gz", hash = "sha256:d443872c98d677bf60f6a1f2f8c1cb748e8fe762d2bf9d3148b5599295b0fc4f"},
 ]
-markers = {main = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"adk\" or extra == \"strands\""}
+markers = {main = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"adk\" or extra == \"strands\""}
 
 [[package]]
 name = "pathspec"
@@ -2360,7 +2478,7 @@ description = "Data validation using Python type hints"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "pydantic-2.13.4-py3-none-any.whl", hash = "sha256:45a282cde31d808236fd7ea9d919b128653c8b38b393d1c4ab335c62924d9aba"},
     {file = "pydantic-2.13.4.tar.gz", hash = "sha256:c40756b57adaa8b1efeeced5c196f3f3b7c435f90e84ea7f443901bec8099ef6"},
@@ -2383,7 +2501,7 @@ description = "Core functionality for Pydantic validation and serialization"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "pydantic_core-2.46.4-cp310-cp310-macosx_10_12_x86_64.whl", hash = "sha256:a396dcc17e5a0b164dbe026896245a4fa9ff402edca1dff0be3d53a517f74de4"},
     {file = "pydantic_core-2.46.4-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:da4b951fe36dc7c3a1ccb4e3cd1747c3542b8c9ceede8fc86cae054e764485f5"},
@@ -2860,7 +2978,7 @@ files = [
     {file = "PyYAML-6.0.2-cp39-cp39-win_amd64.whl", hash = "sha256:39693e1f8320ae4f43943590b49779ffb98acb81f788220ea932a6b6c51004d8"},
     {file = "pyyaml-6.0.2.tar.gz", hash = "sha256:d584d9ec91ad65861cc08d42e834324ef890a082e591037abe114850ff7bbc3e"},
 ]
-markers = {main = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"adk\" or extra == \"strands\""}
+markers = {main = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"adk\" or extra == \"strands\""}
 
 [[package]]
 name = "referencing"
@@ -3034,7 +3152,7 @@ description = "A utility belt for advanced users of python-requests"
 optional = true
 python-versions = ">=2.7, !=3.0.*, !=3.1.*, !=3.2.*, !=3.3.*"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "requests-toolbelt-1.0.0.tar.gz", hash = "sha256:7681a0a3d047012b5bdc0ee37d7f8f07ebe76ab08caeccfc3921ce23c88d5bc6"},
     {file = "requests_toolbelt-1.0.0-py2.py3-none-any.whl", hash = "sha256:cccfdd665f0a24fcf4726e690f65639d272bb0637b9b92dfd91a5568ccf6bd06"},
@@ -3326,15 +3444,15 @@ files = [
 
 [[package]]
 name = "s3transfer"
-version = "0.19.3"
+version = "0.19.5"
 description = "An Amazon S3 Transfer Manager"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"strands\" or extra == \"agents\""
 files = [
-    {file = "s3transfer-0.19.3-py3-none-any.whl", hash = "sha256:24eb7535804306355e31c952a90022bf5b2f9d760f9a11062c7493a217c08553"},
-    {file = "s3transfer-0.19.3.tar.gz", hash = "sha256:8326acc3d056d7f7b8a37110c7d2aea41f67e83f6ae79cd3b5fbcca34c726406"},
+    {file = "s3transfer-0.19.5-py3-none-any.whl", hash = "sha256:0b4f8516a5dda809eba31d0838da0222a267363f9d7666fb7f8e03aeed69790f"},
+    {file = "s3transfer-0.19.5.tar.gz", hash = "sha256:7678443a7355e24cf8ccd23626211aa95080518465c5a89e8b2e74e3989e40bb"},
 ]
 
 [package.dependencies]
@@ -3395,7 +3513,7 @@ description = "Sniff out which async library your code is running under"
 optional = true
 python-versions = ">=3.7"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"openai-agents\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "sniffio-1.3.1-py3-none-any.whl", hash = "sha256:2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2"},
     {file = "sniffio-1.3.1.tar.gz", hash = "sha256:f4324edc670a0f49750a81b895f35c3adb843cca46f0530f79fc1babb23789dc"},
@@ -3447,15 +3565,15 @@ full = ["httpx (>=0.27.0,<0.29.0)", "httpx2 (>=2.0.0)", "itsdangerous", "jinja2"
 
 [[package]]
 name = "strands-agents"
-version = "1.69.0"
+version = "1.71.0"
 description = "A model-driven approach to building AI agents in just a few lines of code"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"strands\" or extra == \"agents\""
 files = [
-    {file = "strands_agents-1.69.0-py3-none-any.whl", hash = "sha256:6b814764e8679ca609b5d09df3cd8ce442cdd09f5c8d3bccecbed48ca24854b9"},
-    {file = "strands_agents-1.69.0.tar.gz", hash = "sha256:591f4da5407a7635793c09af3e1fc4ed351a0c4737e01126c4f2632e99962977"},
+    {file = "strands_agents-1.71.0-py3-none-any.whl", hash = "sha256:eea9fa5eb18017c0bc52efdc32fb7aaaec2565964c7ca230ee189b408cfc3c28"},
+    {file = "strands_agents-1.71.0.tar.gz", hash = "sha256:3790db0a3e2d4eba9ca30210b45463df2945b81e3c8e04ab2ee6dbd36b8637da"},
 ]
 
 [package.dependencies]
@@ -3471,11 +3589,11 @@ opentelemetry-sdk = ">=1.30.0,<2.0.0"
 pydantic = ">=2.4.0,<3.0.0"
 pyyaml = ">=6.0.0,<7.0.0"
 typing-extensions = ">=4.13.2,<5.0.0"
-watchdog = ">=6.0.0,<7.0.0"
+watchdog = ">=6.0.0,<8.0.0"
 
 [package.extras]
 a2a = ["a2a-sdk (>=0.3.0,<0.4.0)", "a2a-sdk[sql] (>=0.3.0,<0.4.0)", "fastapi (>=0.133.0,<1.0.0)", "httpx (>=0.28.1,<1.0.0)", "starlette (>=1.0.0,<2.0.0)", "uvicorn (>=0.34.2,<1.0.0)"]
-all = ["a2a-sdk (>=0.3.0,<0.4.0)", "a2a-sdk[sql] (>=0.3.0,<0.4.0)", "anthropic (>=0.21.0,<3.0.0)", "aws-bedrock-token-generator (>=1.1.0,<2.0.0)", "aws-sdk-bedrock-runtime[awscrt] (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "awscrt (==0.32.2) ; python_version >= \"3.12\"", "beautifulsoup4 (>=4.13.0,<5.0.0)", "boto3-stubs[sagemaker-runtime] (>=1.26.0,<2.0.0)", "cedar-policy-mcp-schema-generator (==0.7.0)", "cedarpy (==4.12.2)", "dogwood-aws (>=1.2.0,<2.0.0)", "fastapi (>=0.133.0,<1.0.0)", "genai-prices (>=0.2.4,<0.3) ; python_version >= \"3.11\"", "google-genai (>=1.68.0,<3.0.0)", "google-genai (>=2.0.0,<3.0.0)", "httpx (>=0.28.1,<1.0.0)", "litellm (>=1.75.9,<1.107.0)", "llama-api-client (>=0.1.0,<1.0.0)", "markdownify (>=1.2.0,<2.0.0)", "mistralai (>=2.0.0,<4.0.0)", "numpy (>=2.0.0,<3.0.0)", "ollama (>=0.5.0,<1.0.0)", "openai (>=1.68.0,<4.0.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0,<2.0.0)", "opentelemetry-processor-baggage (>=0.51b0,<1.0b0)", "prompt-toolkit (>=3.0.0,<4.0.0)", "pywebrtc-audio (>=0.2.0,<0.3.0)", "rich (>=15.0.0,<16.0.0)", "smithy-aws-core (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "smithy-core (>=0.8.0,<0.9.0) ; python_version >= \"3.12\"", "smithy-http[awscrt] (==0.5.0) ; python_version >= \"3.12\"", "sphinx (>=5.0.0,<10.0.0)", "sphinx-autodoc-typehints (>=1.12.0,<4.0.0)", "sphinx-rtd-theme (>=1.0.0,<4.0.0)", "starlette (>=1.0.0,<2.0.0)", "uvicorn (>=0.34.2,<1.0.0)", "websockets (>=16.0.0,<17.0.0)", "writer-sdk (>=2.2.0,<4.0.0)"]
+all = ["a2a-sdk (>=0.3.0,<0.4.0)", "a2a-sdk[sql] (>=0.3.0,<0.4.0)", "anthropic (>=0.21.0,<3.0.0)", "aws-bedrock-token-generator (>=1.1.0,<2.0.0)", "aws-sdk-bedrock-runtime[awscrt] (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "awscrt (==0.32.2) ; python_version >= \"3.12\"", "beautifulsoup4 (>=4.13.0,<5.0.0)", "boto3-stubs[sagemaker-runtime] (>=1.26.0,<2.0.0)", "cedar-policy-mcp-schema-generator (==0.8.0)", "cedarpy (==4.12.2)", "dogwood-aws (>=1.2.0,<2.0.0)", "fastapi (>=0.133.0,<1.0.0)", "genai-prices (>=0.2.4,<0.3) ; python_version >= \"3.11\"", "google-genai (>=1.68.0,<3.0.0)", "google-genai (>=2.0.0,<3.0.0)", "httpx (>=0.28.1,<1.0.0)", "litellm (>=1.75.9,<1.114.0)", "llama-api-client (>=0.1.0,<1.0.0)", "markdownify (>=1.2.0,<2.0.0)", "mistralai (>=2.0.0,<4.0.0)", "numpy (>=2.0.0,<3.0.0)", "ollama (>=0.5.0,<1.0.0)", "openai (>=1.68.0,<4.0.0)", "opentelemetry-exporter-otlp-proto-http (>=1.30.0,<2.0.0)", "opentelemetry-processor-baggage (>=0.51b0,<1.0b0)", "prompt-toolkit (>=3.0.0,<4.0.0)", "pydantic-monty (>=1.6.0,<2.0.0)", "pywebrtc-audio (>=0.2.0,<0.3.0)", "rich (>=15.0.0,<16.0.0)", "smithy-aws-core (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "smithy-core (>=0.8.0,<0.9.0) ; python_version >= \"3.12\"", "smithy-http[awscrt] (==0.5.0) ; python_version >= \"3.12\"", "sphinx (>=5.0.0,<10.0.0)", "sphinx-autodoc-typehints (>=1.12.0,<4.0.0)", "sphinx-rtd-theme (>=1.0.0,<4.0.0)", "starlette (>=1.0.0,<2.0.0)", "uvicorn (>=0.34.2,<1.0.0)", "websockets (>=16.0.0,<17.0.0)", "writer-sdk (>=2.2.0,<4.0.0)"]
 anthropic = ["anthropic (>=0.21.0,<3.0.0)"]
 bidi = ["aws-sdk-bedrock-runtime[awscrt] (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "awscrt (==0.32.2) ; python_version >= \"3.12\"", "smithy-aws-core (>=0.11.0,<0.12.0) ; python_version >= \"3.12\"", "smithy-core (>=0.8.0,<0.9.0) ; python_version >= \"3.12\"", "smithy-http[awscrt] (==0.5.0) ; python_version >= \"3.12\""]
 bidi-aec = ["numpy (>=2.0.0,<3.0.0)", "pywebrtc-audio (>=0.2.0,<0.3.0)"]
@@ -3485,18 +3603,19 @@ bidi-io = ["prompt-toolkit (>=3.0.0,<4.0.0)", "rich (>=15.0.0,<16.0.0)"]
 bidi-openai = ["websockets (>=16.0.0,<17.0.0)"]
 bidi-openai-live = ["openai[realtime] (>=3.35.1,<4.0.0)"]
 bidi-pyaudio = ["pyaudio (>=0.2.0,<0.3.0)"]
-cedar = ["cedar-policy-mcp-schema-generator (==0.7.0)", "cedarpy (==4.12.2)"]
+cedar = ["cedar-policy-mcp-schema-generator (==0.8.0)", "cedarpy (==4.12.2)"]
 cost-estimator = ["genai-prices (>=0.2.4,<0.3) ; python_version >= \"3.11\""]
-dev = ["commitizen (>=4.4.0,<5.0.0)", "hatch (>=1.0.0,<2.0.0)", "moto (>=5.1.0,<6.0.0)", "mypy (>=2.0.0,<3.0.0)", "pre-commit (>=3.2.0,<4.7.0)", "pytest (>=9.0.0,<10.0.0)", "pytest-asyncio (>=1.0.0,<1.5.0)", "pytest-cov (>=7.0.0,<8.0.0)", "pytest-timeout (>=2.0.0,<3.0.0)", "pytest-xdist (>=3.0.0,<4.0.0)", "ruff (>=0.16.0,<0.18.0)", "tenacity (>=9.0.0,<10.0.0)"]
+dev = ["commitizen (>=4.4.0,<5.0.0)", "hatch (>=1.0.0,<2.0.0)", "moto (>=5.1.0,<5.2.7)", "mypy (>=2.0.0,<3.0.0)", "pre-commit (>=3.2.0,<4.7.0)", "pytest (>=9.0.0,<10.0.0)", "pytest-asyncio (>=1.0.0,<1.5.0)", "pytest-cov (>=7.0.0,<8.0.0)", "pytest-timeout (>=2.0.0,<3.0.0)", "pytest-xdist (>=3.0.0,<4.0.0)", "ruff (>=0.16.0,<0.18.0)", "tenacity (>=9.0.0,<10.0.0)"]
 docs = ["sphinx (>=5.0.0,<10.0.0)", "sphinx-autodoc-typehints (>=1.12.0,<4.0.0)", "sphinx-rtd-theme (>=1.0.0,<4.0.0)"]
 dogwood = ["dogwood-aws (>=1.2.0,<2.0.0)"]
 gemini = ["google-genai (>=1.68.0,<3.0.0)"]
-litellm = ["litellm (>=1.75.9,<1.107.0)", "openai (>=1.68.0,<4.0.0)"]
+litellm = ["litellm (>=1.75.9,<1.114.0)", "openai (>=1.68.0,<4.0.0)"]
 llamaapi = ["llama-api-client (>=0.1.0,<1.0.0)"]
 mistral = ["mistralai (>=2.0.0,<4.0.0)"]
 ollama = ["ollama (>=0.5.0,<1.0.0)"]
 openai = ["aws-bedrock-token-generator (>=1.1.0,<2.0.0)", "openai (>=1.68.0,<4.0.0)"]
 otel = ["opentelemetry-exporter-otlp-proto-http (>=1.30.0,<2.0.0)", "opentelemetry-processor-baggage (>=0.51b0,<1.0b0)"]
+programmatic-tool-caller = ["pydantic-monty (>=1.6.0,<2.0.0)"]
 sagemaker = ["boto3-stubs[sagemaker-runtime] (>=1.26.0,<2.0.0)", "openai (>=1.68.0,<4.0.0)"]
 web-fetch = ["beautifulsoup4 (>=4.13.0,<5.0.0)", "markdownify (>=1.2.0,<2.0.0)"]
 writer = ["writer-sdk (>=2.2.0,<4.0.0)"]
@@ -3508,7 +3627,7 @@ description = "Retry code until it succeeds"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"adk\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"adk\""
 files = [
     {file = "tenacity-9.1.4-py3-none-any.whl", hash = "sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55"},
     {file = "tenacity-9.1.4.tar.gz", hash = "sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a"},
@@ -3671,6 +3790,19 @@ slack = ["envwrap", "slack-sdk"]
 telegram = ["envwrap", "requests"]
 
 [[package]]
+name = "truststore"
+version = "0.10.5"
+description = "Verify certificates using native system trust stores"
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
+files = [
+    {file = "truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c"},
+    {file = "truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd"},
+]
+
+[[package]]
 name = "typing-extensions"
 version = "4.16.0"
 description = "Backported and Experimental Type Hints for Python 3.9+"
@@ -3689,7 +3821,7 @@ description = "Runtime typing introspection tools"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"openai\" or extra == \"adk\" or extra == \"anthropic\""
+markers = "extra == \"openai-agents\" or extra == \"agents\" or extra == \"claude\" or extra == \"strands\" or extra == \"langchain\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"openai\" or extra == \"anthropic\" or extra == \"adk\""
 files = [
     {file = "typing_inspection-0.4.2-py3-none-any.whl", hash = "sha256:4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7"},
     {file = "typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464"},
@@ -3756,7 +3888,7 @@ description = "Fast, drop-in replacement for Python's uuid module, powered by Ru
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "uuid_utils-0.16.2-cp310-cp310-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:89a627f74cb55aa508809592ab9149806649e4ee37f4bc91b60c7ec10929f0eb"},
     {file = "uuid_utils-0.16.2-cp310-cp310-macosx_10_12_x86_64.whl", hash = "sha256:e92875a315f3cc4fe7a2324c17b3c7ac5e3fd0e24b14fc4deb28370431fe6a2b"},
@@ -3944,7 +4076,7 @@ description = "An implementation of the WebSocket Protocol (RFC 6455 & 7692)"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"adk\" or extra == \"openai-agents\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\" or extra == \"adk\" or extra == \"openai-agents\""
 files = [
     {file = "websockets-15.0.1-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:d63efaa0cd96cf0c5fe4d581521d9fa87744540d4bc999ae6e08595a1014b45b"},
     {file = "websockets-15.0.1-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:ac60e3b188ec7574cb761b08d50fcedf9d77f1530352db4eef1707fe9dee7205"},
@@ -4113,7 +4245,7 @@ description = "Python binding for xxHash"
 optional = true
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "xxhash-3.8.1-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:27a9e475157f7315826118e3f3127909a0fe25f1b43d3d3be9c584f9d265f937"},
     {file = "xxhash-3.8.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:9b2ce44bf8f4a1d01f418b3110ff8dff32fd3f3e836c0e06333c3725f243fa6c"},
@@ -4311,7 +4443,7 @@ description = "Zstandard bindings for Python"
 optional = true
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\""
+markers = "extra == \"langchain\" or extra == \"agents\" or extra == \"langgraph\" or extra == \"langchain-anthropic\""
 files = [
     {file = "zstandard-0.25.0-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:e59fdc271772f6686e01e1b3b74537259800f57e24280be3f29c8a0deb1904dd"},
     {file = "zstandard-0.25.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:4d441506e9b372386a5271c64125f72d5df6d2a8e8a2a45a0ae09b03cb781ef7"},
@@ -4419,10 +4551,11 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 
 [extras]
 adk = ["google-adk"]
-agents = ["anthropic", "claude-code-sdk", "google-adk", "langchain", "langchain-core", "langchain-openai", "langgraph", "openai", "openai-agents", "strands-agents"]
+agents = ["anthropic", "claude-code-sdk", "google-adk", "langchain", "langchain-anthropic", "langchain-core", "langchain-openai", "langgraph", "openai", "openai-agents", "strands-agents"]
 anthropic = ["anthropic"]
 claude = ["claude-code-sdk"]
 langchain = ["langchain", "langchain-core", "langchain-openai"]
+langchain-anthropic = ["langchain-anthropic"]
 langgraph = ["langchain-core", "langgraph"]
 openai = ["openai"]
 openai-agents = ["openai-agents"]
@@ -4431,4 +4564,4 @@ strands = ["strands-agents"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<4.0"
-content-hash = "077fd7dbac1fbc49d9deb5dcb4d5bcad6890fd96f875deffca0c900166f103b3"
+content-hash = "0071752b086ed88c8bc6e26024203683319fa1ba99c4343f7757e0175e5c8538"

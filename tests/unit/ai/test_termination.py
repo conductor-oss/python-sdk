@@ -7,6 +7,7 @@ from conductor.ai.agents.termination import (
     StopMessageTermination,
     TerminationResult,
     TextMentionTermination,
+    TimeLimitTermination,
     TokenUsageTermination,
     _AndTermination,
     _OrTermination,
@@ -169,6 +170,41 @@ class TestMaxMessageTermination:
     def test_repr(self):
         cond = MaxMessageTermination(10)
         assert "10" in repr(cond)
+
+
+class TestTimeLimitTermination:
+    def test_stops_at_the_limit(self):
+        result = TimeLimitTermination(max_seconds=60).should_terminate({"elapsed_seconds": 60})
+
+        assert result.should_terminate is True
+        assert result.reason == "Elapsed seconds (60) >= limit (60)"
+
+    def test_continues_under_the_limit(self):
+        cond = TimeLimitTermination(max_seconds=60)
+
+        assert cond.should_terminate({"elapsed_seconds": 59}).should_terminate is False
+
+    def test_continues_without_the_elapsed_seconds(self):
+        cond = TimeLimitTermination(max_seconds=60)
+
+        assert cond.should_terminate({"elapsed_seconds": None}).should_terminate is False
+        assert cond.should_terminate({}).should_terminate is False
+
+    def test_rejects_a_limit_that_is_not_positive(self):
+        with pytest.raises(ValueError):
+            TimeLimitTermination(max_seconds=0)
+
+    def test_with_and_both_must_be_reached(self):
+        cond = TimeLimitTermination(max_seconds=60) & TextMentionTermination("DONE")
+
+        assert (
+            cond.should_terminate({"result": "DONE", "elapsed_seconds": 10}).should_terminate
+            is False
+        )
+        assert (
+            cond.should_terminate({"result": "DONE", "elapsed_seconds": 70}).should_terminate
+            is True
+        )
 
 
 class TestTokenUsageTermination:
