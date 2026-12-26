@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PARALLEL = 3
 TIMEOUT_SECONDS = 600
+ANSWERS = "y\n" * 20  # typed into examples that ask for approval, such as 36
 
 # print_result() reports a failed run as "ERROR: ...", and 06_streaming.py prints an "error" event.
 FAILURE = re.compile(r"^(ERROR: .*|error .*)$", re.MULTILINE)
@@ -34,7 +35,13 @@ def run(script: Path, logs: Path):
     with log.open("w") as out:
         try:
             code = subprocess.run(
-                [sys.executable, script.name], cwd=HERE, stdout=out, stderr=subprocess.STDOUT, timeout=TIMEOUT_SECONDS
+                [sys.executable, script.name],
+                cwd=HERE,
+                input=ANSWERS,
+                text=True,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                timeout=TIMEOUT_SECONDS,
             ).returncode
             if code != 0:
                 reason = f"exit code {code}"

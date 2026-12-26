@@ -12,6 +12,7 @@ An agent that can't be translated is rejected with the reasons, never run with p
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import types
 import typing
@@ -432,6 +433,10 @@ def _has_user_callbacks(registry: Dict[Any, List[Any]], default_owners: List[Any
 _BUILT_AGENTS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 
 
+# Human answers that mean yes when they arrive as text, for example from a form.
+_YES = frozenset({"true", "yes", "y"})
+
+
 def make_strands_worker(
     factory: Callable[..., Any],
     name: str,
@@ -450,13 +455,23 @@ def make_strands_worker(
         execution_id = task.workflow_instance_id
         prompt = task.input_data.get("prompt", "")
         session_id = (task.input_data.get("session_id") or "").strip() or None
+        paused = _paused_run(task.input_data)
+        answers = _interrupt_answers(paused["interrupts"], task.input_data.get("human_response")) if paused else []
 
         def _invoke() -> Dict[str, Any]:
+            if paused and not answers:
+                return _paused_output(**paused)  # nothing was answered, so ask again
             agent = _build_agent(factory, session_id)
             for node in _agents_in(agent):
                 _silence(node)
                 _attach_event_hooks(node, execution_id, server_url, auth_key, auth_secret)
-            return _task_output(agent(prompt))
+            if paused:
+                _restore(agent, paused["snapshot"])
+            result = agent(answers if paused else prompt)
+            output = _task_output(result)
+            if output["stop_reason"] in _INTERRUPTED and task.input_data.get("supports_interrupts"):
+                return _paused_output(output["interrupts"], _snapshot(agent))
+            return output
 
         status = TaskResultStatus.COMPLETED
         output: Dict[str, Any] = {}
@@ -475,15 +490,22 @@ def make_strands_worker(
             )
         try:
             output = inject_via_env(secrets, _invoke)
+        except _UnsavableAgent as exc:
+            # A retry would run the agent's earlier tools again and stop at the same place.
+            logger.error("Strands worker '%s' can't wait for a person: %s", name, exc)
+            status, reason = TaskResultStatus.FAILED_WITH_TERMINAL_ERROR, str(exc)
         except Exception as exc:
             logger.error("Strands worker '%s' failed (execution_id=%s): %s", name, execution_id, exc)
             status, reason = TaskResultStatus.FAILED, str(exc)
         stop_reason = output.get("stop_reason")
         if stop_reason in _INTERRUPTED:
-            # Interrupts become HUMAN tasks in a later phase. Until then, stop instead of
-            # retrying: a retry would replay the run up to the same interrupt.
+            # This server compiles no HUMAN task for the interrupt. Fail instead of completing
+            # with half an answer, and don't retry: that would replay up to the same interrupt.
             status = TaskResultStatus.FAILED_WITH_TERMINAL_ERROR
-            reason = "The Strands agent stopped on an interrupt; the Conductor passthrough doesn't support interrupts yet."
+            reason = (
+                "The Strands agent stopped on an interrupt to wait for a person, which this Conductor "
+                "server doesn't support. Upgrade the server; if it is new enough, deploy the agent again."
+            )
         elif stop_reason == _FAILED:
             # A Swarm or Graph reports a failed node or an exceeded limit as a status
             # instead of raising.
@@ -586,3 +608,73 @@ def _task_output(result: Any) -> Dict[str, Any]:
     if result.interrupts:
         output["interrupts"] = [interrupt.to_dict() for interrupt in result.interrupts]
     return output
+
+
+# ── Interrupts ───────────────────────────────────────────────────────────
+
+
+class _UnsavableAgent(Exception):
+    """An interrupted agent holds state that can't be stored in the execution."""
+
+
+def _paused_run(input_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The interrupted run this task resumes; ``None`` when it starts a new one."""
+    snapshot, interrupts = input_data.get("snapshot"), input_data.get("interrupts")
+    return {"interrupts": interrupts, "snapshot": snapshot} if snapshot and interrupts else None
+
+
+def _paused_output(interrupts: List[Dict[str, Any]], snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Task output that makes the server wait in a HUMAN task and then run the worker again."""
+    calls = [{"name": i["name"], "input": {"reason": i.get("reason")}} for i in interrupts]
+    return {
+        "interrupted": True,
+        "interrupts": interrupts,
+        "snapshot": snapshot,
+        # What the UI and AgentHandle show the person: one call, or all of them.
+        "pending_tool": {"name": calls[0]["name"], "parameters": calls[0]["input"]},
+        "tool_calls": calls,
+    }
+
+
+def _interrupt_answers(interrupts: List[Dict[str, Any]], human: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Strands ``interruptResponse`` blocks for what the person sent.
+
+    ``{"responses": {id or name: answer}}`` answers interrupts one by one; those left out are
+    asked again. ``{"response": answer}`` answers all of them with any value. Otherwise
+    ``{"approved": bool}``, sent by ``AgentHandle.approve()`` and ``reject()``, becomes ``"y"``
+    or ``"n"``, the answers Strands' own HumanInTheLoop accepts.
+    """
+    human = human or {}
+    each = human.get("responses")
+    if isinstance(each, dict):
+        answers = {i["id"]: each.get(i["id"], each.get(i["name"])) for i in interrupts}
+    else:
+        answer = human.get("response")
+        if answer in (None, "") and human.get("approved") is not None:
+            answer = "y" if str(human["approved"]).strip().lower() in _YES else "n"
+        answers = {i["id"]: answer for i in interrupts}
+    return [
+        {"interruptResponse": {"interruptId": interrupt_id, "response": answer}}
+        for interrupt_id, answer in answers.items()
+        if answer not in (None, "")
+    ]
+
+
+def _snapshot(agent: Any) -> Dict[str, Any]:
+    """The paused agent as JSON, for any worker to restore into a new agent."""
+    from strands import Agent
+
+    state = agent.take_snapshot(preset="session").to_dict() if isinstance(agent, Agent) else agent.serialize_state()
+    try:
+        return json.loads(json.dumps(state))
+    except (TypeError, ValueError) as exc:
+        raise _UnsavableAgent(f"Can't save the interrupted Strands agent, because its state isn't plain JSON: {exc}") from exc
+
+
+def _restore(agent: Any, snapshot: Dict[str, Any]) -> None:
+    from strands import Agent, Snapshot
+
+    if isinstance(agent, Agent):
+        agent.load_snapshot(Snapshot.from_dict(snapshot))
+    else:
+        agent.deserialize_state(snapshot)

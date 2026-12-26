@@ -20,7 +20,8 @@ from conductor.ai.agents.frameworks.serializer import serialize_agent
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples" / "agents" / "strands"
 
-# Ports of examples/agents/adk, with the same numbers and names.
+# Ports of examples/agents/adk, with the same numbers and names, and one Strands-only example.
+STRANDS_ONLY = {"36_human_in_the_loop.py"}
 TRANSLATED_PORTS = {"00", "01", "02", "05", "06", "08", "09", "15", "16", "18", "35"}
 PORTS = sorted(path.name for path in EXAMPLES.glob("[0-9][0-9]_*.py"))
 
@@ -68,7 +69,7 @@ def test_every_example_is_checked():
 def test_every_adk_example_has_a_port():
     adk = {path.name for path in (EXAMPLES.parent / "adk").glob("[0-9][0-9]_*.py")}
 
-    assert set(PORTS) == adk
+    assert set(PORTS) - STRANDS_ONLY == adk
 
 
 def test_ports_never_share_a_worker_name():
@@ -262,6 +263,20 @@ def test_handoff_ends_the_turn():
     )
 
     assert len([system for system, _, _ in prompts if "research coordinator" in system]) == 1
+
+
+def test_refund_waits_for_a_person():
+    result, prompts = _run(
+        "36_human_in_the_loop.py",
+        [
+            ("refund assistant", "lookup_order", {"order_id": "ORD-1001"}),
+            ("refund assistant", "issue_refund", {"order_id": "ORD-1001", "amount": 79.99}),
+        ],
+    )
+
+    assert result.stop_reason == "interrupt"
+    assert "issue_refund" in result.interrupts[0].reason
+    assert "Wireless headphones" in prompts[-1][2]
 
 
 def test_coordinator_cannot_restart_finished_research():

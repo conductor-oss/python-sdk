@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Strands Agents support (`strands` extra, conductor-oss/conductor#1897). A plain, named `strands.Agent` is orchestrated on the server with its `@tool` functions as workers; anything else runs unchanged in a worker via `strands_agent(build_agent)`
+- Human approval for Strands agents: an agent, `Swarm` or `Graph` run with `strands_agent()` that stops on a Strands interrupt waits in a `HUMAN` task, then resumes where it stopped. Needs a Conductor server that supports it
 
 ## [2.1.0]
 

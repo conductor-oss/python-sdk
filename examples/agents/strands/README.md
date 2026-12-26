@@ -57,7 +57,11 @@ Things that differ from ADK:
 - In a `Swarm`, a handoff doesn't end the agent's turn, so a model can hand off repeatedly or to
   several agents at once. [`example_swarm.py`](./example_swarm.py) has the hook that allows one.
 
-Not supported yet: Strands interrupts (human-in-the-loop) end the task.
+## Human approval
+
+[`36_human_in_the_loop.py`](./36_human_in_the_loop.py) has no ADK counterpart. The agent uses
+Strands' `HumanInTheLoop`, and Conductor waits in a `HUMAN` task until someone approves or rejects
+the refund, in the terminal or in the Conductor UI. Runs as passthrough.
 
 ## Running
 
