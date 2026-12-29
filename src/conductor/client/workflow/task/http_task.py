@@ -63,7 +63,7 @@ class HttpInput:
 class HttpTask(TaskInterface):
     def __init__(self, task_ref_name: str, http_input: Union[HttpInput, dict]) -> Self:
         if type(http_input) is dict and "method" not in http_input:
-            http_input["method"] = "GET"
+            http_input = {**http_input, "method": "GET"}
         super().__init__(
             task_reference_name=task_ref_name,
             task_type=TaskType.HTTP,
