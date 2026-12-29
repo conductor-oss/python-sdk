@@ -6,7 +6,10 @@ from typing_extensions import Self
 
 from conductor.client.http.models.workflow_task import WorkflowTask
 from conductor.client.workflow.task.join_task import JoinTask
-from conductor.client.workflow.task.task import TaskInterface
+from conductor.client.workflow.task.task import (
+    TaskInterface,
+    get_task_interface_list_as_workflow_task_list,
+)
 from conductor.client.workflow.task.task_type import TaskType
 
 
@@ -29,10 +32,9 @@ class ForkTask(TaskInterface):
         workflow_task.fork_tasks = []
         workflow_task.join_on = []
         for inner_forked_tasks in self._forked_tasks:
-            converted_inner_forked_tasks = [
-                inner_forked_task.to_workflow_task()
-                for inner_forked_task in inner_forked_tasks
-            ]
+            converted_inner_forked_tasks = get_task_interface_list_as_workflow_task_list(
+                *inner_forked_tasks
+            )
             workflow_task.fork_tasks.append(converted_inner_forked_tasks)
             workflow_task.join_on.append(
                 converted_inner_forked_tasks[-1].task_reference_name
