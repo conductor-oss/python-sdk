@@ -24,7 +24,8 @@ deploy with `AgentRuntime.deploy()` and run workers with `AgentRuntime.serve()`;
 the Conductor CLI manages the server with `conductor server start`.
 
 Framework-specific examples are in [ADK](adk/README.md),
-[LangGraph](langgraph/README.md), and [OpenAI Agents SDK](openai/README.md).
+[LangGraph](langgraph/README.md), [OpenAI Agents SDK](openai/README.md), and
+[Strands Agents](strands/README.md).
 Review tool side effects before using real credentials.
 
 Decision: [decision_router.py](decision_router.py) uses a decision `ToolDef` as a

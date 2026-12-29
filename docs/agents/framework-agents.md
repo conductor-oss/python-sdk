@@ -7,3 +7,4 @@ This compatibility page has moved to individual framework guides:
 - [LangGraph](frameworks/langgraph.md)
 - [OpenAI Agents SDK](frameworks/openai.md)
 - [Claude Agent SDK](frameworks/claude-agent-sdk.md)
+- [Strands Agents](frameworks/strands.md)
