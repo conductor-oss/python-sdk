@@ -170,9 +170,14 @@ class AgentConfigSerializer:
         if agent.introduction:
             config["introduction"] = agent.introduction
 
-        # Metadata
+        # Metadata. Its "description" is also the agent's description: the server
+        # describes an agent to the one that hands off or routes to it with it, and
+        # falls back to the agent's whole instructions without it.
         if agent.metadata:
             config["metadata"] = agent.metadata
+            description = agent.metadata.get("description")
+            if isinstance(description, str) and description.strip():
+                config["description"] = description
 
         # Plan-first preamble (Google ADK feature; renamed from ``planner``
         # boolean to ``enable_planning`` to free the ``planner`` JSON slot

@@ -191,6 +191,21 @@ class TestAgentConfigSerializer:
         assert config["agents"][1]["name"] == "reviewer"
         assert config["strategy"] == "handoff"
 
+    def test_metadata_description_is_the_agent_description(self):
+        """The server describes an agent to a handoff or a router by its description."""
+        from conductor.ai.agents.agent import Agent
+
+        billing = Agent(name="billing", model="openai/gpt-4o", instructions="Long instructions.",
+                        metadata={"description": "Handles refunds."})
+        plain = Agent(name="plain", model="openai/gpt-4o", instructions="Plain.", metadata={"team": "x"})
+        config = self.serializer.serialize(
+            Agent(name="desk", model="openai/gpt-4o", instructions="Route.", agents=[billing, plain])
+        )
+        assert config["agents"][0]["description"] == "Handles refunds."
+        assert config["agents"][0]["metadata"] == {"description": "Handles refunds."}
+        assert "description" not in config["agents"][1]
+        assert "description" not in config
+
     def test_serialize_stop_when(self):
         """stop_when callable serializes as WorkerRef."""
         from conductor.ai.agents.agent import Agent

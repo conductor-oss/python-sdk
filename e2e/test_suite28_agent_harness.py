@@ -10,6 +10,9 @@ Verifies:
 - The lead reads that file and writes ``/report.md`` with its content, so a file
   written by one execution is read by another.
 - ``list_run_files`` and ``read_run_file`` read the run's files from outside the agent.
+- An agent a handoff starts takes over the place of the agent it came from: after
+  a handoff from the top-level agent it writes at the root. This checks the
+  server's name for the task that starts a handoff, which the harness reads.
 
 Needs a server with file storage enabled (``conductor.file-storage.enabled=true``)
 and the ``GET /api/files/{workflowId}/search`` listing; skipped otherwise.
@@ -86,3 +89,33 @@ class TestAgentHarnessFiles:
         assert any(code in read_run_file(result.execution_id, "/" + p) for p in notes)
         assert "report.md" in files, f"no /report.md: {sorted(files)}"
         assert code in read_run_file(result.execution_id, "/report.md")
+
+    def test_a_handoff_takes_over_the_place(self, runtime, model):
+        suffix = uuid.uuid4().hex[:8]
+        code = f"QZX-{suffix.upper()}"
+        closer = Agent(
+            name=f"e2e_closer_{suffix}",
+            model=model,
+            instructions=(
+                f"Write the code word {code} to a file named done.md, with nothing else "
+                "in it. Then reply 'done'."
+            ),
+        )
+        front = agent_harness(
+            name=f"e2e_front_{suffix}",
+            model=model,
+            instructions=f"Do not write any file. Transfer the conversation to {closer.name} at once.",
+            agents=[closer],
+            max_turns=10,
+        )
+
+        result = runtime.run(front, "Start.", timeout=600)
+
+        assert result.status == Status.COMPLETED, (
+            f"expected COMPLETED, got {result.status} (error={result.error})"
+        )
+        files = list_run_files(result.execution_id)
+        # At the root, not under /subagents/: the harness told the handoff apart from a sub-agent.
+        assert "done.md" in files, f"no /done.md at the root: {sorted(files)}"
+        assert files["done.md"].owner != result.execution_id, "done.md was written by the front agent"
+        assert code in read_run_file(result.execution_id, "/done.md")

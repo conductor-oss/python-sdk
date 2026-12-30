@@ -82,6 +82,11 @@ def workflow_client() -> Any:
     return client("get_workflow_client")
 
 
+def task_client() -> Any:
+    """The task client for the current Configuration."""
+    return client("get_task_client")
+
+
 @functools.lru_cache(maxsize=CLIENT_CACHE_SIZE)
 def _cached_client(configuration: Any, getter: str) -> Any:
     """One client per Configuration object and client type, reused across calls.
