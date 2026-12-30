@@ -102,13 +102,21 @@ def home_of(context: Optional[ToolContext]) -> str:
     A sub-agent runs as a sub-workflow, so an execution with a parent is a sub-agent.
     The agent harness itself must therefore run as a top-level execution: started
     as a sub-workflow, it would be treated as a sub-agent of its parent.
+
+    An agent that a handoff started takes over the place of the agent it came
+    from, so it gets that agent's home: the root after a handoff from the
+    top-level agent, the sub-agent's directory after a handoff from a sub-agent.
     """
     if context is None or not context.execution_id:
         return ""
-    if not harness_lineage.ancestors(context.execution_id):
+    seat = harness_lineage.seat_of(context.execution_id)
+    if not harness_lineage.ancestors(seat):
         return ""
-    name = context.agent_name or "subagent"  # a task without a workflow name
-    return f"{SUBAGENTS_DIR}/{name}-{context.execution_id[:SHORT_ID]}"
+    if seat == context.execution_id:
+        name = context.agent_name or "subagent"  # a task without a workflow name
+    else:
+        name = harness_lineage.name_of(seat) or "subagent"
+    return f"{SUBAGENTS_DIR}/{name}-{seat[:SHORT_ID]}"
 
 
 def resolve(context: Optional[ToolContext], path: str) -> str:

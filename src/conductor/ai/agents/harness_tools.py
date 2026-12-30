@@ -7,10 +7,12 @@ attaches them to an agent; they are not meant to be attached by hand.
 from __future__ import annotations
 
 import logging
+import posixpath
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from conductor.ai.agents import harness_files
+from conductor.ai.agents import harness_files, harness_lineage
+from conductor.ai.agents.harness_handoff import HANDOFF_FILE, handoff_text
 from conductor.ai.agents.tool import ToolContext, tool
 
 logger = logging.getLogger("conductor.ai.agents.harness_tools")
@@ -44,6 +46,9 @@ LS = "harness_ls"
 READ_FILE = "harness_read_file"
 WRITE_FILE = "harness_write_file"
 EDIT_FILE = "harness_edit_file"
+# The agent tool that hands part of a task to a copy of the agent. It runs as a
+# sub-workflow, so it names no Conductor task.
+DELEGATE = "harness_delegate"
 
 # Lines harness_read_file returns when the model does not ask for a limit.
 READ_LIMIT = 2000
@@ -207,6 +212,13 @@ def ls(path: str = "", context: ToolContext = None) -> dict:
                 "size": entry.size,
                 "written_by": _writer(entry, context),
             }
+    # Listed without a size: the size would mean building every earlier conversation.
+    if _is_handoff_file(context, posixpath.join(target, HANDOFF_FILE)):
+        entries[HANDOFF_FILE] = {
+            "name": HANDOFF_FILE,
+            "type": "file",
+            "written_by": "the agents before you (read-only)",
+        }
     if not entries and target:
         return {"path": _display(target), "entries": [], "error": "no such directory"}
     return {"path": _display(target), "entries": [entries[k] for k in sorted(entries)]}
@@ -234,14 +246,16 @@ def read_file(
         target = harness_files.resolve(context, path)
     except harness_files.PathError as e:
         return _refused(READ_FILE, e, context, path=path)
-    entry, _ = harness_files.lookup(context, target)
-    if entry is None:
-        return {"path": _display(target), "error": "no such file"}
-    # The file API has no ranged read, so the whole file is downloaded. Agent
-    # files are notes and reports, kilobytes in size.
-    text = harness_files.text_of(harness_files.read(context, entry))
+    text = _handoff(context, target)
     if text is None:
-        return {"path": _display(target), "size": entry.size, "error": "not a text file"}
+        entry, _ = harness_files.lookup(context, target)
+        if entry is None:
+            return {"path": _display(target), "error": "no such file"}
+        # The file API has no ranged read, so the whole file is downloaded. Agent
+        # files are notes and reports, kilobytes in size.
+        text = harness_files.text_of(harness_files.read(context, entry))
+        if text is None:
+            return {"path": _display(target), "size": entry.size, "error": "not a text file"}
     lines = text.splitlines()
     chunk = lines[offset : offset + limit]
     return {
@@ -251,6 +265,26 @@ def read_file(
         "offset": offset,
         "returned_lines": len(chunk),
     }
+
+
+def _handoff(context: Optional[ToolContext], target: str) -> Optional[str]:
+    """The conversation the caller took over, when it reads ``handoff.md`` in its own directory."""
+    if not _is_handoff_file(context, target):
+        return None
+    return handoff_text(context.execution_id)
+
+
+def _is_handoff_file(context: Optional[ToolContext], target: str) -> bool:
+    """Whether *target* is the caller's ``handoff.md``, which is built when read and cannot be written."""
+    if context is None or target != posixpath.join(harness_files.home_of(context), HANDOFF_FILE):
+        return False
+    return bool(harness_lineage.predecessors(context.execution_id))
+
+
+_HANDOFF_READ_ONLY = (
+    f"{HANDOFF_FILE} is the conversation you took over and cannot be changed. "
+    "Write your notes to another file."
+)
 
 
 # A tool call cut off at the model's output token limit arrives without its long argument.
@@ -287,6 +321,8 @@ def write_file(path: str, content: str, context: ToolContext = None) -> dict:
         harness_files.check_path(context, target)
     except harness_files.PathError as e:
         return _refused(WRITE_FILE, e, context, path=path)
+    if _is_handoff_file(context, target):
+        return _refused(WRITE_FILE, _HANDOFF_READ_ONLY, context, path=_display(target))
     if content is None:
         return {"path": _display(target), "error": f"content {_CUT_OFF}"}
     _, written = harness_files.lookup(context, target)
@@ -318,6 +354,8 @@ def edit_file(
         harness_files.check_path(context, target)
     except harness_files.PathError as e:
         return _refused(EDIT_FILE, e, context, path=path, replacements=0)
+    if _is_handoff_file(context, target):
+        return _refused(EDIT_FILE, _HANDOFF_READ_ONLY, context, path=_display(target), replacements=0)
     if not old_string:
         return _refused(EDIT_FILE, "old_string is empty", context, path=_display(target), replacements=0)
     if new_string is None:

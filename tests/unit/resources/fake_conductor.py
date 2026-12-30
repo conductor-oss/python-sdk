@@ -1,7 +1,7 @@
 """An in-process fake Conductor server for agent harness unit tests.
 
-A real HTTP server (no mocks, per repo test policy) that emulates the file API and
-the workflow API. ``GET /api/files/{workflowId}/search`` returns a ``SearchResult``
+A real HTTP server (no mocks, per repo test policy) that emulates the file API, the
+workflow API and ``GET /api/tasks/{taskId}``. ``GET /api/files/{workflowId}/search`` returns a ``SearchResult``
 of only the files that workflow owns. ``GET /api/workflow/{id}`` returns the
 parent id, so the client can find a sub-agent's run, and 404 for an unknown id,
 as the real server does. Downloads follow the server's family rule: a workflow may
@@ -10,6 +10,7 @@ read files owned by itself, its ancestors and its descendants.
 
 import json
 import re
+from collections import OrderedDict
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -17,13 +18,67 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from conductor.ai.agents import harness_files, harness_lineage, harness_support
+from conductor.ai.agents import harness_files, harness_handoff, harness_lineage, harness_support
 
 # Top-level executions; every other known execution is a sub-workflow in PARENTS.
-TOP_LEVEL = {"root", "exec-1", "exec-2"}
+TOP_LEVEL = {"root", "exec-1", "exec-2", "front"}
 
 # root has two sub-agent executions; they are siblings. sub-a has a sub-agent of its own.
-PARENTS = {"sub-a": "root", "sub-b": "root", "sub-a-1": "sub-a", "sub-1": "exec-1"}
+# Handoffs: run "root" calls sub-agent "desk", which hands off to "refund", which calls
+# sub-agent "policy", and later hands off to "closer". Top-level "front" hands off to "billing".
+PARENTS = {
+    "sub-a": "root", "sub-b": "root", "sub-a-1": "sub-a", "sub-1": "exec-1",
+    "desk": "root", "refund": "desk", "policy": "refund", "billing": "front",
+    "closer": "refund",
+}
+
+# Workflow names, and the parent's task that started each sub-workflow, for the
+# executions the handoff tests use. The server names a handoff task
+# <from>_transfer_<to> and a sub-agent call after the model's tool call id.
+NAMES = {"root": "support_lead", "desk": "order_desk", "refund": "refund_specialist",
+         "policy": "policy_checker", "front": "front_desk", "billing": "billing",
+         "closer": "closer"}
+STARTED_BY = {"desk": "t-desk", "refund": "t-refund", "policy": "t-policy", "billing": "t-billing",
+              "closer": "t-closer"}
+TASK_REFS = {"t-desk": "call_abc_0__1", "t-refund": "order_desk_transfer_refund_specialist",
+             "t-policy": "call_def_0__1", "t-billing": "front_desk_transfer_billing",
+             "t-closer": "refund_specialist_transfer_closer"}
+
+
+def _llm(messages, output):
+    return {"taskType": "LLM_CHAT_COMPLETE", "status": "COMPLETED",
+            "inputData": {"messages": messages}, "outputData": output}
+
+
+# The model calls of the agents in the handoff chain desk -> refund -> closer. Each
+# agent's last call holds its whole conversation and ends with its handoff.
+LLM_TASKS = {
+    "desk": [
+        _llm([{"role": "system", "message": "You handle orders."},
+              {"role": "user", "message": "Order A-1001 arrived broken. Refund?"}],
+             {"result": "", "toolCalls": [{"name": "lookup_order",
+                                            "inputParameters": {"method": "lookup_order", "order_id": "A-1001"}}]}),
+        _llm([{"role": "system", "message": "You handle orders."},
+              {"role": "user", "message": "Order A-1001 arrived broken. Refund?"},
+              {"role": "tool_call", "toolCalls": [{"name": "lookup_order",
+                                                    "inputParameters": {"method": "lookup_order", "order_id": "A-1001"}}]},
+              {"role": "tool", "message": '{"delivered": "2026-12-20"}', "toolCalls": [{"name": "lookup_order"}]}],
+             {"result": [], "toolCalls": [{"name": "order_desk_transfer_to_refund_specialist",
+                                            "inputParameters": {"method": "order_desk_transfer_to_refund_specialist"}}]}),
+    ],
+    "refund": [
+        _llm([{"role": "system", "message": "You decide refunds."},
+              {"role": "user", "message": 'Context:\n```json\n{\n  "todos": []\n}\n```\n\n'
+                                          "Order A-1001 arrived broken. Refund?"},
+              {"role": "tool_call", "toolCalls": [{"name": "harness_read_file",
+                                                    "inputParameters": {"path": "handoff.md"}}]},
+              {"role": "tool", "message": '{"content": "# Handoff: the conversation before you took over\\n..."}',
+               "toolCalls": [{"name": "harness_read_file"}]},
+              {"role": "assistant", "message": "Delivered 8 days ago: refundable."}],
+             {"result": "", "toolCalls": [{"name": "refund_specialist_transfer_to_closer",
+                                            "inputParameters": {}}]}),
+    ],
+}
 
 
 def family(wf):
@@ -55,6 +110,7 @@ class _State:
         self.searches_by_id = {}
         self.search_starts = []
         self.workflow_gets_with_tasks = 0
+        self.task_gets = 0
         self.fail_status = None  # when set, every workflow read fails with it
         self.file_fail = {}  # "search" | "upload" | "download" -> the status that call fails with
         self.search_delay = 0.0  # seconds every search waits before it answers
@@ -146,10 +202,19 @@ class _Handler(BaseHTTPRequestHandler):
                 STATE.workflow_gets_with_tasks += 1
             tasks = [{"taskType": "SUB_WORKFLOW", "subWorkflowId": c}
                      for c, parent in PARENTS.items() if parent == wf]
+            tasks += LLM_TASKS.get(wf, [])
             return self._json(200, {"workflowId": wf,
+                                    "workflowName": NAMES.get(wf),
                                     "parentWorkflowId": PARENTS.get(wf),
+                                    "parentWorkflowTaskId": STARTED_BY.get(wf),
                                     "status": "COMPLETED" if wf in STATE.completed else "RUNNING",
                                     "tasks": tasks})
+        m = re.fullmatch(r"/api/tasks/([^/]+)", url.path)
+        if m:
+            STATE.task_gets += 1
+            if m.group(1) not in TASK_REFS:
+                return self._json(404, {"message": "no such task"})
+            return self._json(200, {"taskId": m.group(1), "referenceTaskName": TASK_REFS[m.group(1)]})
         m = re.fullmatch(r"/api/files/content/([^/]+)/([^/]+)", url.path)
         if m:
             if "download" in STATE.file_fail:
@@ -197,6 +262,7 @@ def conductor(server, monkeypatch):
     STATE.base = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setenv("CONDUCTOR_SERVER_URL", f"{STATE.base}/api")
     monkeypatch.setattr(harness_lineage, "_lineage", harness_lineage._Lineage())
+    monkeypatch.setattr(harness_handoff, "_conversations", OrderedDict())
     # No cached listing or environment Configuration leaks from the last test.
     monkeypatch.setattr(harness_files, "_listings", {})
     monkeypatch.setattr(harness_support, "_default", None)
